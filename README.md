@@ -10,6 +10,8 @@
 
 Para entender o que ele faz e como muda o seu dia (sem parte técnica): **https://inematds.github.io/zelador/guia/**
 
+🎬 Vídeo: https://www.youtube.com/watch?v=sGH71t81exM
+
 ## O que é
 
 Quem deixa robôs e agentes de IA trabalhando sozinhos só descobre o problema quando alguém reclama. O Zelador é um programa gratuito que fica de olho nisso por você: toda madrugada ele confere o que falhou, e toda semana junta o que vale melhorar num formulário simples, para você decidir. Se você ainda não anota falhas e pendências, ele cria os arquivos. Se já anota, ele usa os seus. Para instalar, basta pedir à sua IA.

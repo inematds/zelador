@@ -10,6 +10,8 @@
 
 To understand what it does and how it changes your day (without the technical details): **https://inematds.github.io/zelador/guia/en/**
 
+🎬 Video: https://www.youtube.com/watch?v=sGH71t81exM
+
 ## What it is
 
 People who leave robots and AI agents working on their own only find out about problems when someone complains. Zelador is a free program that keeps an eye on them for you: every night it checks what failed, and every week it gathers what’s worth improving into a simple form for you to decide. If you don’t already track failures and pending items, it creates the files. If you do, it uses yours. To install it, just ask your AI.
