@@ -116,7 +116,7 @@ def situacao(it_id, h, dec, semana_atual, item_atual=None):
         return 'voltou' if any(s > (d.get('semana') or quando) for s in semanas) else 'aprovada'
     if not na_fonte and e.get('fonte') in FECHAM_NA_FONTE:
         return 'resolvida'
-    if item_atual is None and not na_fonte:
+    if item_atual is None:
         # Fora da pauta atual e sem decisão: não foi carregado (aviso avulso que virou grupo, lição antiga).
         # Não é pendente de verdade — a pendência viva está na pauta.
         return 'arquivada'
