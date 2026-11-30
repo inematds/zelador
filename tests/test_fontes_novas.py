@@ -194,5 +194,38 @@ class Criados(Base):
         self.assertEqual(painel.dados_do_painel(self.cfg)['comentarios'][iid]['reacao'], 'critica')
 
 
+class Comando(Base):
+    def test_fonte_por_comando_recebe_a_data_e_le_linhas_json(self):
+        script = self.home / 'lista.py'
+        script.write_text('import sys, json\nprint(json.dumps({"titulo": "guia novo", "link": "https://g", '
+                          '"quando": sys.argv[1], "grupo": "projetos"}))\nprint("lixo que não é json")\n')
+        self.cfg['pauta']['criados'] = [{'nome': 'portal', 'comando': ['python3', str(script)], 'titulo': 'titulo',
+                                         'link': 'link', 'quando': 'quando', 'grupo': 'grupo'}]
+        grupos, erros = acompanhar.criados(self.cfg, HOJE)
+        self.assertEqual(erros, [])
+        self.assertEqual(grupos[0]['grupo'], 'portal · projetos')
+        self.assertEqual(grupos[0]['itens'][0]['quando'], f'{HOJE - dt.timedelta(days=7):%F}')
+        self.cfg['pauta']['criados'][0]['comando'] = ['false']
+        self.assertTrue(acompanhar.criados(self.cfg, HOJE)[1], 'comando que falha aparece como erro da fonte')
+
+
+class Efeito(Base):
+    def test_mostra_o_que_mudou_com_as_decisoes_anteriores(self):
+        noite = config.dados(self.cfg, 'noite')
+        (noite / '2026-11-23.json').write_text(json.dumps({'grave': ['backup falhou', 'disco cheio'], 'atencao': []}))
+        s1, s2 = dt.date(2026, 11, 23), dt.date(2026, 11, 30)
+        pauta.gerar(self.cfg, sem_ia=True, hoje=s1)
+        ids = {i['titulo']: i['id'] for i in json.loads((config.dados(self.cfg, 'pautas') / f'{s1:%F}.json').read_text())['itens']}
+        painel.decidir(self.cfg, {'id': ids['backup falhou'], 'decisao': 'aprovar'})
+        painel.decidir(self.cfg, {'id': ids['disco cheio'], 'decisao': 'aprovar'})
+        self.assertEqual(painel.dados_do_painel(self.cfg)['efeito'], [], 'decisão da própria semana ainda não tem efeito')
+        (noite / '2026-11-30.json').write_text(json.dumps({'grave': ['disco cheio'], 'atencao': []}))
+        with mock.patch('zelador.avisar.avisar', return_value='ok') as av:
+            pauta.gerar(self.cfg, avisar_link=True, sem_ia=True, hoje=s2)
+        ef = {e['titulo']: e['situacao'] for e in painel.dados_do_painel(self.cfg)['efeito']}
+        self.assertEqual(ef, {'backup falhou': 'resolvida', 'disco cheio': 'voltou'})
+        self.assertIn('Das 2 decisões anteriores: 1 resolvida(s), 1 voltaram.', av.call_args[0][1])
+
+
 if __name__ == '__main__':
     unittest.main()

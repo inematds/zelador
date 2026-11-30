@@ -101,6 +101,7 @@ textarea{width:100%;margin-top:10px;background:var(--bg);color:var(--ink);border
   <h1>Pauta da <b>semana</b></h1>
   <p class="sub" id="sub"></p>
   <div id="ciencia"></div>
+  <section class="painel-graf" id="efeito" aria-label="O que mudou por causa das suas decisões"></section>
   <div class="resumo" id="resumo"></div>
   <section class="texto-semana" id="texto-semana" aria-label="Resumo da semana"></section>
   <section class="painel-graf" id="evolucao" aria-label="Evolução dos problemas"></section>
@@ -403,7 +404,27 @@ document.getElementById('fechar').onclick = async () => {
 };
 
 function tudo(){ cabecalho(); abas(); lista(); }
-cienciaBloco(); evolucao(); criados(); retentativas(); tudo();
+function efeito(){
+  const el = document.getElementById('efeito'), E = D.efeito || [];
+  if (!E.length) {
+    el.innerHTML = `<h2>O que mudou por causa das suas decisões</h2><p class="nota-serie" style="margin:0">Nenhuma decisão em pautas anteriores ainda. Quando você decidir, este bloco mostra na semana seguinte o que se resolveu, o que voltou e o que ainda aparece.</p>`;
+    return;
+  }
+  const conta = s => E.filter(e => e.situacao === s).length;
+  const ROTS = {resolvida:'resolvida: não aparece mais', voltou:'voltou depois da decisão', aprovada:'aprovada, ainda aparece', recusada:'recusada', pendente:'pendente', adiada:'adiada', arquivada:'arquivada'};
+  const rot = e => (e.fonte === 'críticas' ? ROT_CRITICA : ROT)[e.decisao] || e.decisao;
+  el.innerHTML = `<h2>O que mudou por causa das suas decisões</h2>
+    <div class="resumo" style="margin:0 0 10px">
+      <div class="box"><div class="n">${conta('resolvida')}</div><div class="r">resolvidas</div></div>
+      <div class="box"><div class="n">${conta('voltou')}</div><div class="r">voltaram</div></div>
+      <div class="box"><div class="n">${conta('aprovada')}</div><div class="r">ainda aparecem</div></div>
+      <div class="box"><div class="n">${conta('recusada')}</div><div class="r">recusadas</div></div></div>
+    <details ${E.length <= 6 ? 'open' : ''}><summary>As ${E.length} decisões</summary><table><thead><tr><th>Proposta</th><th>Você decidiu</th><th>Agora</th></tr></thead><tbody>
+    ${E.map(e => `<tr><td>${esc(e.titulo)}<br><small style="color:var(--muted)">${esc(e.fonte)}${e.nota ? ' · nota: ' + esc(e.nota) : ''}</small></td>
+      <td>${esc(rot(e))} em ${esc(e.quando)}</td><td><span class="pill st-${esc(e.situacao)}">${esc(ROTS[e.situacao] || e.situacao)}</span></td></tr>`).join('')}</tbody></table></details>`;
+}
+
+cienciaBloco(); efeito(); evolucao(); criados(); retentativas(); tudo();
 </script>
 </body>
 </html>

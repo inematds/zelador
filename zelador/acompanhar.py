@@ -279,11 +279,18 @@ def criados(cfg, hoje=None):
                                        'grupo': grupo or f['nome']})
                 finally:
                     con.close()
-            elif f.get('jsonl'):
-                arq = Path(f['jsonl']).expanduser()
-                if not arq.is_file():
-                    continue
-                for l in arq.read_text(errors='replace').splitlines():
+            elif f.get('jsonl') or f.get('comando'):
+                if f.get('comando'):  # o comando imprime uma linha JSON por item; recebe o início da semana no fim
+                    r = subprocess.run([*f['comando'], desde], capture_output=True, text=True, timeout=60)
+                    if r.returncode != 0:
+                        raise RuntimeError((r.stderr or r.stdout).strip()[:200] or f'saída {r.returncode}')
+                    texto = r.stdout
+                else:
+                    arq = Path(f['jsonl']).expanduser()
+                    if not arq.is_file():
+                        continue
+                    texto = arq.read_text(errors='replace')
+                for l in texto.splitlines():
                     try:
                         o = json.loads(l)
                     except ValueError:

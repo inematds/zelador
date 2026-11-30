@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.4.2'
+VERSAO = '1.5.2'
 
 PADRAO = {
     'geral': {
@@ -50,6 +50,7 @@ PADRAO = {
         'criados': [],                     # [{nome, banco, consulta}] (SQLite só leitura, devolve titulo, link, quando,
                                            # grupo; ? = início da semana em texto AAAA-MM-DD) ou
                                            # [{nome, jsonl, titulo, link, quando, grupo}] (nomes dos campos de cada linha)
+                                           # ou [{nome, comando, ...}]: o comando imprime as linhas JSON (recebe a data)
     },
     'explicar': {
         'comando': [],                     # recebe o pedido no stdin e devolve texto (ou JSON com "texto")

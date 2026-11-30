@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2 — 2026-11-30
+
+- O painel abre por "o que mudou por causa das suas decisões": cada decisão de pauta anterior com a situação de agora (resolvida, voltou, ainda aparece, recusada) e os totais. O aviso de segunda traz o resumo em uma linha.
+- Nova forma de fonte em `pauta.criados`: `comando`, que imprime uma linha JSON por item e recebe o início da semana como último argumento.
+
 ## 1.4.2 — 2026-11-30
 
 - Menos ruído: os avisos da madrugada viram um cartão por projeto (pasta da rotina ou do log); o painel abre os 10 maiores e recolhe o resto; aviso de uma noite só, sem grupo, desce para prioridade baixa.

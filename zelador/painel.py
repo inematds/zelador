@@ -99,9 +99,27 @@ def dados_do_painel(cfg):
                      'situacao': acompanhar.situacao(iid, hist, dec, pauta['semana'])})
     for iid, i in na_pauta.items():
         i['semanas'] = hist.get(iid, {}).get('semanas', [])
+    # O que mudou por causa das decisões tomadas em pautas anteriores.
+    sit = {i['id']: i['situacao'] for i in na_pauta.values()} | {f['id']: f['situacao'] for f in fora}
+    efeito = sorted(({'id': iid, 'titulo': d.get('titulo', ''), 'fonte': d.get('fonte', ''), 'decisao': d['decisao'],
+                      'quando': (d.get('quando') or '')[:10], 'nota': d.get('nota', ''), 'enviado': d.get('enviado'),
+                      'situacao': sit.get(iid, 'resolvida')}
+                     for iid, d in dec.items()
+                     if d.get('decisao') and d.get('semana', '') < pauta.get('semana', '')),
+                    key=lambda e: e['quando'], reverse=True)
     return {'pauta': pauta, 'decisoes': dec, 'fora': fora, 'evolucao': acompanhar.evolucao(cfg, hist),
             'ciencia': ler(config.dados(cfg) / 'ciencia.json', {}).get(pauta['semana']),
-            'comentarios': ler(config.dados(cfg) / 'comentarios.json', {})}
+            'comentarios': ler(config.dados(cfg) / 'comentarios.json', {}), 'efeito': efeito}
+
+
+def resumo_efeito(efeito):
+    """Uma linha: o que aconteceu com o que a pessoa decidiu nas pautas anteriores."""
+    if not efeito:
+        return ''
+    c = {s: sum(1 for e in efeito if e['situacao'] == s) for s in ('resolvida', 'voltou', 'aprovada', 'recusada')}
+    partes = [f"{c['resolvida']} resolvida(s)" if c['resolvida'] else '', f"{c['voltou']} voltaram" if c['voltou'] else '',
+              f"{c['aprovada']} ainda aparecem" if c['aprovada'] else '', f"{c['recusada']} recusada(s)" if c['recusada'] else '']
+    return f'Das {len(efeito)} decisões anteriores: ' + ', '.join(p for p in partes if p) + '.'
 
 
 def item_criado(cfg, iid):

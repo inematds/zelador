@@ -604,7 +604,10 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'acumulados': pend, 'criticas': n_crit,
            'licoes': n_lic, 'erros': erros}
     if avisar_link:
-        extra = ''.join([f'\n• {n_crit} crítica(s) sua(s) para conferir se foram corrigidas' if n_crit else '',
+        from . import painel  # import local: o painel lê a pauta que acabou de ser gravada
+        efeito = painel.resumo_efeito(painel.dados_do_painel(cfg)['efeito'])
+        extra = ''.join([f'\n• {efeito}' if efeito else '',
+                         f'\n• {n_crit} crítica(s) sua(s) para conferir se foram corrigidas' if n_crit else '',
                          f'\n• {n_lic} lição(ões) nova(s)' if n_lic else '',
                          f"\n• {sum(len(g['itens']) for g in feitos)} coisa(s) criada(s) na semana" if feitos else ''])
         res['aviso'] = avisar.avisar(cfg, f'🟥 Pauta da semana {hoje:%d/%m}: {len(problemas)} proposta(s), {alta} de '
