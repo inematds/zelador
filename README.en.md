@@ -81,9 +81,9 @@ A similar filename (`ERRORS.md`, `TODO.md`) is adopted by `--aplicar` only if yo
 | 4 | Choose notifications (Telegram, desktop, or none) and, if you like, the AI that explains | edit `~/.config/zelador/zelador.toml` | 🧠 |
 | 5 | Schedule | `zelador agendar --aplicar` | ⚙️ |
 | 6 | Every day at 04:20: routine failures, low memory, repeated errors, cron errors, new logs, disk | `zelador noite` | ⚙️ |
-| 7 | Every Monday at 07:45: agenda with recurring failures, serious overnight issues, your other monitors, open limits, and stalled pending items | `zelador pauta --avisar` | ⚙️ |
+| 7 | Every Monday at 07:45: agenda with recurring failures, serious overnight issues, your other monitors, tasks where retrying does not help, open limits, and stalled pending items. Anything left undecided stays on the agenda until you decide. The notice arrives in red (🟥) and the daily notice repeats the red line until you acknowledge it in the panel | `zelador pauta --avisar` | ⚙️ |
 | 8 | Each new item gets a plain explanation, likely cause, and suggested fix, by reading the end of routine logs and recent project logs, trying to hide passwords, with no guarantee (`explicar.ler_registros`) | `explicar.comando` | 🤖 |
-| 9 | Read and decide in the panel: Approve, Reject (hidden for 8 weeks), Investigate, Postpone, with a note | `zelador painel` → http://127.0.0.1:8810/ | 🧠 |
+| 9 | Acknowledge and decide in the panel: Approve, Reject (hidden for 8 weeks), Investigate, Postpone (returns the next week), with a note. The panel shows a summary of what would be done and why, an "are we improving?" chart, the impact and every fix attempt for each failure, and the Pending, Approved, Came back, Resolved and Rejected tabs | `zelador painel` → http://127.0.0.1:8810/ | 🧠 |
 | 10 | Close the week: approved and “investigate” items go into pending items, and the notification sends the score | button in the panel | 🧠 |
 
 ## Where everything lives

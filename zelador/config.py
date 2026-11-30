@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.2.2'
+VERSAO = '1.3.2'
 
 PADRAO = {
     'geral': {
@@ -42,6 +42,8 @@ PADRAO = {
         'recorrencia': 'interna',          # 'interna' ou o caminho do agente-que-aprende
         'grupos': [],                      # [{nome, glob}] — FALHAS novos da semana de um grupo de projetos
         'relatorios': [],                  # [{nome, pasta}] — último .md de outro monitor; listas viram itens
+        'retentativas': [],                # [{nome, banco, consulta, dias}] — SQLite só leitura; a consulta devolve
+                                           # (tarefa, tentativas, ok, erro) e recebe ? = início da janela (epoch)
     },
     'explicar': {
         'comando': [],                     # recebe o pedido no stdin e devolve texto (ou JSON com "texto")

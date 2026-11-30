@@ -3,6 +3,7 @@
 GET  /               a pauta mais recente com as decisões já tomadas
 POST /api/decidir    {id, decisao, nota}
 POST /api/fechar     aprovadas + 'analisar' vão para o arquivo de pendências e o aviso manda o placar
+POST /api/ciencia    a pessoa leu a pauta da semana: o painel sai do vermelho e o aviso confirma
 Escuta só em 127.0.0.1 por padrão; outros endereços (ex.: VPN) entram por `painel.enderecos`.
 """
 import datetime as dt
@@ -12,7 +13,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import avisar, config, controle
+from . import acompanhar, avisar, config, controle
 
 HTML = Path(__file__).with_name('painel.html')
 VALIDAS = {'aprovar', 'recusar', 'analisar', 'adiar', ''}
@@ -70,6 +71,39 @@ def fechar(cfg):
     return {'ok': True, 'enviados': len(envio), 'arquivo': str(p)}
 
 
+def dados_do_painel(cfg):
+    """Pauta atual + acompanhamento de tudo que já passou por uma pauta (abas aprovadas/resolvidas/...)."""
+    pauta = pauta_atual(cfg)
+    dec = ler(config.dados(cfg) / 'decisoes.json', {})
+    hist = acompanhar.carregar_historico(cfg)
+    na_pauta = {i['id']: i for i in pauta.get('itens', [])}
+    for i in na_pauta.values():
+        i['situacao'] = acompanhar.situacao(i['id'], hist, dec, pauta['semana'], i)
+    fora = []
+    for iid, e in hist.items():
+        if iid in na_pauta:
+            continue
+        d = dec.get(iid) or {}
+        fora.append({'id': iid, 'fonte': e['fonte'], 'titulo': e['titulo'], 'gravidade': e.get('gravidade', 'média'),
+                     'semanas': e.get('semanas', []), 'proposta': d.get('proposta', ''),
+                     'situacao': acompanhar.situacao(iid, hist, dec, pauta['semana'])})
+    for iid, i in na_pauta.items():
+        i['semanas'] = hist.get(iid, {}).get('semanas', [])
+    return {'pauta': pauta, 'decisoes': dec, 'fora': fora, 'evolucao': acompanhar.evolucao(cfg, hist),
+            'ciencia': ler(config.dados(cfg) / 'ciencia.json', {}).get(pauta['semana'])}
+
+
+def ciencia(cfg):
+    pauta = pauta_atual(cfg)
+    if pauta.get('semana', '-') == '-':
+        return None
+    quando = acompanhar.dar_ciencia(cfg, pauta['semana'])
+    dec = ler(config.dados(cfg) / 'decisoes.json', {})
+    n = sum(1 for i in pauta['itens'] if not (dec.get(i['id']) or {}).get('decisao'))
+    avisar.avisar(cfg, f"✅ Ciência da pauta {pauta['semana']} registrada. {n} proposta(s) ainda sem decisão.")
+    return {'ok': True, 'quando': quando}
+
+
 def decidir(cfg, corpo):
     pauta = pauta_atual(cfg)
     it = next((i for i in pauta.get('itens', []) if i['id'] == corpo.get('id')), None)
@@ -104,8 +138,7 @@ def fabrica(cfg):
         def do_GET(self):
             if self.path not in ('/', '/index.html'):
                 return self._json({'erro': 'não existe'}, 404)
-            dados = json.dumps({'pauta': pauta_atual(cfg), 'decisoes': ler(config.dados(cfg) / 'decisoes.json', {})},
-                               ensure_ascii=False)
+            dados = json.dumps(dados_do_painel(cfg), ensure_ascii=False)
             self._resp(HTML.read_text().replace('__DADOS__', dados.replace('</', '<\\/')).encode(),
                        'text/html; charset=utf-8')
 
@@ -120,6 +153,9 @@ def fabrica(cfg):
                     return self._json(r or {'erro': 'item ou decisão inválida'}, 200 if r else 400)
                 if self.path == '/api/fechar':
                     return self._json(fechar(cfg))
+                if self.path == '/api/ciencia':
+                    r = ciencia(cfg)
+                    return self._json(r or {'erro': 'não há pauta'}, 200 if r else 400)
             self._json({'erro': 'não existe'}, 404)
 
         def log_message(self, *a):

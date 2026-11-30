@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2 — 2026-11-30
+
+- Proposta sem decisão acumula: continua na pauta da semana seguinte, com "há N semanas sem decisão" e "fora da fonte desde", até alguém decidir. "Adiar" volta na semana seguinte. Limite ou pendência fechada no arquivo de origem vira "resolvida".
+- Histórico por proposta (`historico.json`, refeito das pautas antigas na primeira vez) e situação de cada uma: pendente, adiada, aprovada, voltou (ocorrência nova depois da aprovação), resolvida, recusada.
+- Painel: abas Todas, Pendentes, Aprovadas, Voltaram, Resolvidas e Recusadas; filtro por prioridade; resumo da semana ("o que seria feito e por quê", pela IA configurada, com texto fixo de reserva); gráfico "estamos evoluindo?" (novos, voltaram, saíram da fonte e esperando decisão por pauta, com tabela).
+- Cada falha mostra o impacto medido (vezes, projetos, última vez, correções que não seguraram) e cada tentativa de conserto, dizendo se segurou ou quando voltou.
+- Nova fonte opcional `pauta.retentativas`: lê bancos SQLite só para leitura e mede, por tarefa, se a 2ª e a 3ª tentativa salvaram. Tarefa em que repetir quase nunca resolve vira proposta.
+- Ciência: o aviso da pauta sai com 🟥, o painel fica vermelho e o aviso diário da madrugada repete a linha vermelha até a pessoa dar ciência no painel; a ciência gera um ✅ no aviso.
+
 ## 1.2.2 — 2026-11-18
 
 - A explicação por IA passa a trazer causa provável e conserto sugerido, lendo o fim do registro da rotina (senhas ocultadas; `explicar.ler_registros`).

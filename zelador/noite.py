@@ -16,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import avisar, config, controle
+from . import acompanhar, avisar, config, controle
 
 ERRO_LOG = re.compile(r'Traceback \(most recent|\bERROR\b|\bFATAL\b|\bfatal:|Killed|MemoryError|No space left'
                       r'|\berro\b|\bfalhou\b|\bfalha\b|(?<!\b0 )\bfailed\b|\bexception\b'
@@ -371,5 +371,9 @@ def rodar(cfg, horas=None, sem_aviso=False):
         return resultado
     if grave or atencao:
         msg += '\nPara entender ou consertar, cole este aviso na sua IA.'
+    # A pauta semanal fica em vermelho todo dia até a pessoa dar ciência no painel.
+    sem_ciencia = acompanhar.ciencia_pendente(cfg)
+    if sem_ciencia:
+        msg = f'🟥 Pauta de {sem_ciencia} ainda sem ciência: {config.link_painel(cfg)}\n\n' + msg
     resultado['aviso'] = avisar.avisar(cfg, controle.ocultar(msg))
     return resultado

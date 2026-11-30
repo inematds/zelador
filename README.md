@@ -81,9 +81,9 @@ Um nome parecido (`ERRORS.md`, `TODO.md`) só é adotado por `--aplicar` quando 
 | 4 | Escolher o aviso (Telegram, desktop ou nenhum) e, se quiser, a IA que explica | editar `~/.config/zelador/zelador.toml` | 🧠 |
 | 5 | Agendar | `zelador agendar --aplicar` | ⚙️ |
 | 6 | Todo dia 04:20: falhas de rotina, falta de memória, erro repetido, erros do cron, registros novos, disco | `zelador noite` | ⚙️ |
-| 7 | Toda segunda 07:45: pauta com as falhas que voltam, madrugadas graves, seus outros monitores, limites abertos e pendências paradas | `zelador pauta --avisar` | ⚙️ |
+| 7 | Toda segunda 07:45: pauta com as falhas que voltam, madrugadas graves, seus outros monitores, tarefas em que tentar de novo não adianta, limites abertos e pendências paradas. O que ficou sem decisão continua na pauta até você decidir. O aviso chega em vermelho (🟥) e o aviso diário repete a linha vermelha até você dar ciência no painel | `zelador pauta --avisar` | ⚙️ |
 | 8 | Cada item novo ganha a explicação simples, a causa provável e o conserto sugerido, lendo o fim dos registros da rotina e dos logs recentes do projeto, tentando ocultar senhas, sem garantia (`explicar.ler_registros`) | `explicar.comando` | 🤖 |
-| 9 | Ler e decidir no painel: Aprovar, Recusar (some por 8 semanas), Analisar, Adiar, com nota | `zelador painel` → http://127.0.0.1:8810/ | 🧠 |
+| 9 | Dar ciência e decidir no painel: Aprovar, Recusar (some por 8 semanas), Analisar, Adiar (volta na semana seguinte), com nota. O painel mostra o resumo do que seria feito e por quê, o gráfico "estamos evoluindo?", o impacto e cada tentativa de conserto de cada falha, e as abas Pendentes, Aprovadas, Voltaram, Resolvidas e Recusadas | `zelador painel` → http://127.0.0.1:8810/ | 🧠 |
 | 10 | Fechar a semana: aprovadas e "analisar" entram nas pendências, e o aviso manda o placar | botão no painel | 🧠 |
 
 ## Onde fica cada coisa
