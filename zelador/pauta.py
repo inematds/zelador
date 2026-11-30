@@ -185,6 +185,131 @@ def de_retentativas(cfg, hoje):
     return out
 
 
+def _projeto_do_aviso(cfg, it, cache):
+    """Projeto de onde vem um aviso da madrugada: a pasta da rotina, a do log ou o nome da rotina."""
+    o = it.get('origem') or {}
+    unidade = o.get('unidade')
+    if not unidade:
+        m = re.search(r'`([^`]+\.(?:service|timer))`', it['titulo'])
+        unidade = m.group(1) if m else None
+    if unidade:
+        if unidade not in cache:
+            try:
+                p = pasta_do_projeto(unidade)
+            except Exception:
+                p = None
+            cache[unidade] = p.name if p else re.sub(r'(@.*)?\.(service|timer)$', '', unidade)
+        return cache[unidade]
+    if o.get('arquivo'):
+        a = Path(o['arquivo'])
+        for r in config.raizes(cfg):
+            if r in a.parents:
+                return a.relative_to(r).parts[0]
+        return a.parent.name
+    if it['titulo'].startswith('falta de memória'):
+        return 'memória da máquina'
+    return None
+
+
+def agrupar_madrugadas(cfg, itens, cache=None):
+    """Junta os avisos da madrugada por projeto: um cartão por projeto, não um por linha de erro.
+
+    O que só apareceu numa noite das sete (e não está num grupo) desce para prioridade baixa: é o ruído.
+    """
+    cache = {} if cache is None else cache
+    grupos, fora = {}, []
+    for it in itens:
+        if it['fonte'] != 'madrugadas' or it.get('membros'):
+            fora.append(it)
+            continue
+        proj = _projeto_do_aviso(cfg, it, cache)
+        grupos.setdefault(proj or f"sem projeto:{it['id']}", []).append(it)
+    for proj, membros in grupos.items():
+        if len(membros) == 1 or proj.startswith('sem projeto:'):
+            for m in membros:
+                if m.get('vezes', 1) <= 1 and m['gravidade'] != 'alta':
+                    m['gravidade'] = 'baixa'
+                fora.append(m)
+            continue
+        membros.sort(key=lambda m: -m.get('vezes', 0))
+        ev = []
+        for m in membros:
+            ev += [f"{m['titulo']} — {e}" for e in m['evidencia'][:3]]
+        g = item('madrugadas', f'{proj}: {len(membros)} aviso(s) da madrugada', membros[0]['proposta'], ev[:14],
+                 'alta' if any(m['gravidade'] == 'alta' for m in membros) else 'média', chave=f'grupo:{proj}',
+                 vezes=sum(m.get('vezes', 0) for m in membros), noites=max(m.get('noites', 0) for m in membros),
+                 origem=next((m['origem'] for m in membros if m.get('origem')), None),
+                 membros=[m['titulo'] for m in membros], projetos=[proj])
+        if all(m.get('carregado') for m in membros):
+            g['carregado'] = True
+            g['fora_da_fonte_desde'] = min(m.get('fora_da_fonte_desde', '9') for m in membros)
+        fora.append(g)
+    return fora
+
+
+def _blocos(texto):
+    """Blocos `## cabeçalho` com campos `- **Campo:** valor` (valor pode seguir em linhas recuadas)."""
+    for b in re.split(r'^## ', texto, flags=re.M)[1:]:
+        cab, *linhas = b.splitlines()
+        campos, atual = {}, None
+        for l in linhas:
+            m = re.match(r'^- \*\*(.+?):\*\*\s*(.*)$', l)
+            if m:
+                atual = m.group(1).strip().lower()
+                campos[atual] = m.group(2).strip()
+            elif atual and l.strip():
+                campos[atual] = (campos[atual] + ' ' + l.strip()).strip()
+        yield cab.strip(), campos
+
+
+def de_criticas(cfg, hoje):
+    """Críticas da pessoa (config pauta.criticas): para cada uma, o que ela disse ao lado do que foi feito."""
+    out = []
+    for c in cfg['pauta'].get('criticas', []):
+        arq = Path(c['arquivo']).expanduser()
+        if not arq.is_file():
+            continue
+        limite = hoje - dt.timedelta(days=c.get('dias', 7))
+        for cab, campos in _blocos(arq.read_text(errors='replace')):
+            if c.get('marca') and c['marca'] not in cab:
+                continue
+            d = controle.data_de(cab[:20])
+            if not d or d < limite:
+                continue
+            partes = [p.strip() for p in cab.split(' · ')]
+            onde = ' · '.join(partes[1:3]) if len(partes) >= 3 else cab
+            correcao = campos.get('correção') or campos.get('correcao') or 'pendente'
+            pendente = correcao.lower().startswith('pendente')
+            it = item(c.get('nome', 'críticas'), f"{onde}: {campos.get('motivo', '')}"[:160],
+                      'Conferir se o que foi feito resolve o que você disse. Se não resolveu, reabrir.',
+                      [f"O que você disse: {controle.ocultar(campos.get('detalhes', ''))[:700]}",
+                       f'O que foi feito: {controle.ocultar(correcao)[:400]}'],
+                      'alta' if pendente else 'média', conferir=True, correcao=correcao[:400], quando=cab[:16],
+                      proposta_simples=('Ainda não há correção registrada para esta crítica.' if pendente else
+                                        'Já existe uma correção registrada. Confira se ela resolve o que você apontou.'))
+            it['id'] = hashlib.sha1(cab.encode()).hexdigest()[:10]
+            out.append(it)
+    return out
+
+
+def de_licoes(cfg, hoje):
+    """Lições novas da semana (arquivos de lições, item com data): aprovar = virar regra fixa."""
+    out, limite = [], hoje - dt.timedelta(days=7)
+    for p in controle.achar(cfg, 'licoes'):
+        for r in controle.registros(p):
+            d = controle.data_de(r.get('data') or '') or controle.data_de(r['texto'][:60])
+            if not d or d < limite:
+                continue
+            proj = p.parent.name
+            out.append(item('lições', r['problema'][:160],
+                            f'Tornar regra fixa no arquivo de instruções do projeto {proj} (CLAUDE.md/AGENTS.md).',
+                            [controle.ocultar(r['problema'])[:900], f'{proj}/{p.name}:{r["linha"]}'], 'baixa',
+                            chave=r['problema'][:200], projetos=[proj], licao=True,
+                            proposta_simples='Uma lição nova da semana. Aprovar transforma em regra fixa do projeto; '
+                                             'recusar tira do arquivo, com o motivo na nota.'))
+    return out
+
+
 def fatos_de_impacto(it):
     """Impacto medido: quantas vezes, onde, desde quando, há quanto tempo esperando. Sem IA."""
     f = []
@@ -216,6 +341,7 @@ Propostas:
 
 def resumo(cfg, itens, hoje, sem_ia=False):
     """Texto de abaixo das estatísticas: o que seria feito e por quê. IA opcional, com texto fixo de reserva."""
+    itens = [i for i in itens if acompanhar.tipo(i) == 'problema']
     top = [i for i in itens if not i.get('carregado')][:8] or itens[:8]
     alta = sum(i['gravidade'] == 'alta' for i in itens)
     pend = sum(1 for i in itens if i.get('carregado'))
@@ -359,7 +485,7 @@ def explicar(cfg, itens, hoje):
     e = cfg['explicar']
     sem_causa = lambda i: i.get('origem') and cache.get(i['id'], {}).get('causa', '').startswith('Os dados não mostram')
     faltam = [i for i in itens if ('conserto' not in cache.get(i['id'], {}) or sem_causa(i))
-              and i['fonte'] != 'pendências paradas']
+              and i['fonte'] != 'pendências paradas' and acompanhar.tipo(i) == 'problema']
     erro = ''
     if e['comando'] and faltam:
         for k in range(0, min(len(faltam), 10 * e['max_chamadas']), 10):
@@ -404,19 +530,33 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     for nome, f in [('falhas que voltam', lambda: de_recorrencia(cfg)), ('madrugadas', lambda: de_madrugadas(cfg, hoje)),
                     ('relatórios', lambda: de_relatorios(cfg)), ('grupos', lambda: de_grupos(cfg, hoje)),
                     ('retentativas', lambda: de_retentativas(cfg, hoje)),
+                    ('críticas', lambda: de_criticas(cfg, hoje)), ('lições', lambda: de_licoes(cfg, hoje)),
                     ('limites', lambda: de_limites(cfg)), ('pendências', lambda: de_pendencias(cfg, hoje))]:
         try:
             itens += f()
         except Exception as e:  # uma fonte quebrada não derruba a pauta
             erros.append(f'{nome}: {e}')
     semana = f'{hoje:%F}'
+    cache_proj = {}
+    # Avisos da madrugada viram um cartão por projeto. `agrupados` é o que a FONTE gerou nesta semana.
+    agrupados = agrupar_madrugadas(cfg, [dict(i) for i in itens], cache_proj)
     # Histórico antes de gravar a pauta nova (na 1ª vez ele é refeito das pautas antigas).
     hist = acompanhar.carregar_historico(cfg)
-    for it in itens:
+    for it in agrupados:
         acompanhar.registrar(hist, it, semana)
     anteriores = [p for p in acompanhar.pautas(cfg) if p.get('semana', '') < semana]
     # Pendente acumula: o que ficou sem decisão na pauta anterior e a fonte não gerou desta vez continua aqui.
-    itens += acompanhar.carregar_pendentes(anteriores[-1] if anteriores else None, {i['id'] for i in itens}, dec)
+    vindos = acompanhar.carregar_pendentes(anteriores[-1] if anteriores else None,
+                                           {i['id'] for i in itens} | {i['id'] for i in agrupados}, dec)
+    # Aviso avulso de pauta antiga (de antes do agrupamento) entra no grupo do projeto junto com os da semana;
+    # grupo carregado com o mesmo projeto de um grupo desta semana já está representado por ele.
+    soltos = [i for i in vindos if i['fonte'] == 'madrugadas' and not i.get('membros')]
+    if soltos:
+        itens = agrupar_madrugadas(cfg, itens + soltos, cache_proj)
+        ids = {i['id'] for i in itens}
+        itens += [i for i in vindos if i not in soltos and i['id'] not in ids]
+    else:
+        itens = agrupados + vindos
     visiveis = []
     for it in itens:
         d = dec.get(it['id'])
@@ -444,17 +584,31 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     except Exception as e:
         tabela_ret = []
         erros.append(f'retentativas: {e}')
+    try:
+        feitos, erros_criados = acompanhar.criados(cfg, hoje)
+        erros += [f'criados: {e}' for e in erros_criados]
+    except Exception as e:
+        feitos = []
+        erros.append(f'criados: {e}')
     pauta = {'semana': semana, 'gerada': dt.datetime.now().isoformat(timespec='minutes'),
              'erros_fontes': erros, 'itens': visiveis, 'resumo': resumo(cfg, visiveis, hoje, sem_ia),
-             'retentativas': tabela_ret}
+             'retentativas': tabela_ret, 'criados': feitos}
     saida = config.dados(cfg, 'pautas') / f'{semana}.json'
     saida.write_text(json.dumps(pauta, ensure_ascii=False, indent=1))
     acompanhar.salvar_historico(cfg, hist)
-    alta = sum(i['gravidade'] == 'alta' for i in visiveis)
-    pend = sum(1 for i in visiveis if i.get('carregado'))
-    res = {'pauta': str(saida), 'itens': len(visiveis), 'alta': alta, 'acumulados': pend, 'erros': erros}
+    problemas = [i for i in visiveis if acompanhar.tipo(i) == 'problema']
+    alta = sum(i['gravidade'] == 'alta' for i in problemas)
+    pend = sum(1 for i in problemas if i.get('carregado'))
+    n_crit = sum(1 for i in visiveis if acompanhar.tipo(i) == 'critica')
+    n_lic = sum(1 for i in visiveis if acompanhar.tipo(i) == 'licao')
+    res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'acumulados': pend, 'criticas': n_crit,
+           'licoes': n_lic, 'erros': erros}
     if avisar_link:
-        res['aviso'] = avisar.avisar(cfg, f'🟥 Pauta da semana {hoje:%d/%m}: {len(visiveis)} proposta(s), {alta} de '
+        extra = ''.join([f'\n• {n_crit} crítica(s) sua(s) para conferir se foram corrigidas' if n_crit else '',
+                         f'\n• {n_lic} lição(ões) nova(s)' if n_lic else '',
+                         f"\n• {sum(len(g['itens']) for g in feitos)} coisa(s) criada(s) na semana" if feitos else ''])
+        res['aviso'] = avisar.avisar(cfg, f'🟥 Pauta da semana {hoje:%d/%m}: {len(problemas)} proposta(s), {alta} de '
                                           f'prioridade alta' + (f', {pend} acumulada(s) sem decisão' if pend else '') +
-                                          f'.\nFica em vermelho até você dar ciência no painel: {config.link_painel(cfg)}')
+                                          f'.{extra}\nFica em vermelho até você dar ciência no painel: '
+                                          f'{config.link_painel(cfg)}')
     return res

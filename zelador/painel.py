@@ -4,6 +4,7 @@ GET  /               a pauta mais recente com as decisões já tomadas
 POST /api/decidir    {id, decisao, nota}
 POST /api/fechar     aprovadas + 'analisar' vão para o arquivo de pendências e o aviso manda o placar
 POST /api/ciencia    a pessoa leu a pauta da semana: o painel sai do vermelho e o aviso confirma
+POST /api/comentar   {id, reacao: gostei|critica, texto} sobre algo criado na semana
 Escuta só em 127.0.0.1 por padrão; outros endereços (ex.: VPN) entram por `painel.enderecos`.
 """
 import datetime as dt
@@ -39,24 +40,32 @@ def arquivo_pendencias(cfg):
     return p
 
 
+def rotulo_fechar(it, decisao):
+    """Como a decisão entra nas pendências ao fechar a semana; None = não vira pendência."""
+    if it.get('conferir'):  # crítica: "foi corrigida" encerra; "reabrir" volta a ser trabalho
+        return {'analisar': 'Reabrir crítica'}.get(decisao)
+    if it.get('licao'):
+        return {'aprovar': 'Virar regra fixa', 'recusar': 'Tirar a lição', 'analisar': 'Analisar lição'}.get(decisao)
+    return {'aprovar': 'Fazer', 'analisar': 'Analisar antes'}.get(decisao)
+
+
 def fechar(cfg):
     pauta = pauta_atual(cfg)
     arq_dec = config.dados(cfg) / 'decisoes.json'
     dec = ler(arq_dec, {})
     por_id = {i['id']: i for i in pauta.get('itens', [])}
-    envio = [(k, d) for k, d in dec.items() if d.get('semana') == pauta['semana']
-             and d['decisao'] in ('aprovar', 'analisar') and not d.get('enviado')]
+    envio = [(k, d) for k, d in dec.items() if d.get('semana') == pauta['semana'] and not d.get('enviado')
+             and rotulo_fechar(por_id.get(k, d), d['decisao'])]
     if not envio:
         return {'ok': True, 'enviados': 0, 'msg': 'nada novo para enviar'}
     hoje = dt.date.today()
-    nome = {'aprovar': 'Fazer', 'analisar': 'Analisar antes'}
     linhas = [f"- [ ] **{hoje:%d/%m/%Y} — Pauta semanal {pauta['semana']}: "
               f"{sum(d['decisao'] == 'aprovar' for _, d in envio)} aprovada(s), "
-              f"{sum(d['decisao'] == 'analisar' for _, d in envio)} para analisar** (zelador)."]
+              f"{sum(d['decisao'] != 'aprovar' for _, d in envio)} para analisar, reabrir ou tirar** (zelador)."]
     for k, d in sorted(envio, key=lambda x: x[1]['decisao']):
         it = por_id.get(k, d)
         nota = f" Nota: {d['nota']}" if d.get('nota') else ''
-        linhas.append(f"  - {nome[d['decisao']]} [{it.get('fonte', '')}] {it.get('titulo', '')[:160]} — "
+        linhas.append(f"  - {rotulo_fechar(it, d['decisao'])} [{it.get('fonte', '')}] {it.get('titulo', '')[:160]} — "
                       f"{it.get('proposta', '')[:240]}{nota}")
     p = arquivo_pendencias(cfg)
     cab, _, resto = p.read_text().partition('\n')
@@ -85,12 +94,22 @@ def dados_do_painel(cfg):
             continue
         d = dec.get(iid) or {}
         fora.append({'id': iid, 'fonte': e['fonte'], 'titulo': e['titulo'], 'gravidade': e.get('gravidade', 'média'),
+                     'tipo': e.get('tipo', 'problema'),
                      'semanas': e.get('semanas', []), 'proposta': d.get('proposta', ''),
                      'situacao': acompanhar.situacao(iid, hist, dec, pauta['semana'])})
     for iid, i in na_pauta.items():
         i['semanas'] = hist.get(iid, {}).get('semanas', [])
     return {'pauta': pauta, 'decisoes': dec, 'fora': fora, 'evolucao': acompanhar.evolucao(cfg, hist),
-            'ciencia': ler(config.dados(cfg) / 'ciencia.json', {}).get(pauta['semana'])}
+            'ciencia': ler(config.dados(cfg) / 'ciencia.json', {}).get(pauta['semana']),
+            'comentarios': ler(config.dados(cfg) / 'comentarios.json', {})}
+
+
+def item_criado(cfg, iid):
+    for g in pauta_atual(cfg).get('criados', []):
+        for it in g['itens']:
+            if it['id'] == iid:
+                return it
+    return None
 
 
 def ciencia(cfg):
@@ -153,6 +172,9 @@ def fabrica(cfg):
                     return self._json(r or {'erro': 'item ou decisão inválida'}, 200 if r else 400)
                 if self.path == '/api/fechar':
                     return self._json(fechar(cfg))
+                if self.path == '/api/comentar':
+                    r = acompanhar.comentar(cfg, corpo, lambda i: item_criado(cfg, i))
+                    return self._json(r or {'erro': 'item ou reação inválida'}, 200 if r and r.get('ok') else 400)
                 if self.path == '/api/ciencia':
                     r = ciencia(cfg)
                     return self._json(r or {'erro': 'não há pauta'}, 200 if r else 400)

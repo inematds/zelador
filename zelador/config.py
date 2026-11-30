@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.3.2'
+VERSAO = '1.4.2'
 
 PADRAO = {
     'geral': {
@@ -44,6 +44,12 @@ PADRAO = {
         'relatorios': [],                  # [{nome, pasta}] — último .md de outro monitor; listas viram itens
         'retentativas': [],                # [{nome, banco, consulta, dias}] — SQLite só leitura; a consulta devolve
                                            # (tarefa, tentativas, ok, erro) e recebe ? = início da janela (epoch)
+        'criticas': [],                    # [{nome, arquivo, marca, dias}] — blocos "## data · ..." com
+                                           # "- **Motivo:**", "- **Detalhes:**", "- **Correção:**"; marca filtra o cabeçalho
+        'criados_repos': False,            # lista os repositórios git criados na semana dentro das raízes
+        'criados': [],                     # [{nome, banco, consulta}] (SQLite só leitura, devolve titulo, link, quando,
+                                           # grupo; ? = início da semana em texto AAAA-MM-DD) ou
+                                           # [{nome, jsonl, titulo, link, quando, grupo}] (nomes dos campos de cada linha)
     },
     'explicar': {
         'comando': [],                     # recebe o pedido no stdin e devolve texto (ou JSON com "texto")
@@ -56,6 +62,8 @@ PADRAO = {
         'enderecos': ['127.0.0.1'],
         'porta': 8810,
         'link': '',                        # endereço que vai no aviso; vazio = http://127.0.0.1:<porta>/
+        'critica_comando': [],             # roda quando a pessoa critica algo criado; {grupo} {titulo} {link} {texto}
+                                           # são trocados em cada argumento; vazio = só grava em comentarios.json
     },
 }
 

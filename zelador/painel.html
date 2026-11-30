@@ -81,6 +81,19 @@ textarea{width:100%;margin-top:10px;background:var(--bg);color:var(--ink);border
 .barra div{max-width:1000px;margin:0 auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .barra button{background:var(--brand);color:var(--on-brand);border:0;border-radius:10px;padding:11px 18px;font:700 1rem Inter;cursor:pointer}
 .vazio{color:var(--muted);text-align:center;padding:40px}
+.lado{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:0 0 10px}
+.lado>div{background:var(--card2);border-radius:10px;padding:10px 12px;word-break:break-word}
+.lado b{color:var(--brand);font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;display:block}
+.mais{display:block;width:100%;border:1px dashed var(--line);background:transparent;color:var(--ink);border-radius:14px;padding:14px;font:600 .95rem Inter;cursor:pointer;margin:0 0 14px}
+.criado{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.criado a{color:var(--ink);word-break:break-word}.criado small{color:var(--muted);display:block}
+.criado .bt{display:flex;gap:6px;flex-wrap:wrap}
+.criado .bt button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:6px 10px;font:600 .85rem Inter;cursor:pointer;min-height:36px}
+.criado .bt button[aria-pressed=true][data-r=gostei]{background:var(--ok);color:#06210f;border-color:var(--ok)}
+.criado .bt button[aria-pressed=true][data-r=critica]{background:var(--bad);color:#2a0707;border-color:var(--bad)}
+.criado .form{grid-column:1/-1;display:none}.criado .form.aberto{display:block}
+.criado .form button{margin-top:6px;background:var(--brand);color:var(--on-brand);border:0;border-radius:10px;padding:8px 14px;font:700 .9rem Inter;cursor:pointer}
+.criado .feito{grid-column:1/-1;color:var(--muted);font-size:.85rem}
 </style>
 </head>
 <body>
@@ -95,6 +108,7 @@ textarea{width:100%;margin-top:10px;background:var(--bg);color:var(--ink);border
   <div class="filtros" id="prioridade" role="toolbar" aria-label="Filtrar por prioridade"></div>
   <div class="filtros" id="filtros" role="toolbar" aria-label="Filtrar por fonte"></div>
   <div id="lista"></div>
+  <section class="painel-graf" id="criados" aria-label="O que foi criado na semana"></section>
   <section class="painel-graf" id="retentativas" aria-label="Tentar de novo adianta?"></section>
 </main>
 <div class="dica" id="dica" role="tooltip"></div>
@@ -108,14 +122,26 @@ const D = __DADOS__;
 const P = D.pauta, DEC = D.decisoes || {}, FORA = D.fora || [], EVO = D.evolucao || [];
 let CIENCIA = D.ciencia;
 const ROT = {aprovar:'Aprovar', recusar:'Recusar', analisar:'Analisar', adiar:'Adiar'};
-const ABAS = [['todas','Todas (desta pauta)'],['pendentes','Pendentes'],['aprovadas','Aprovadas'],['voltaram','Voltaram'],['resolvidas','Resolvidas'],['recusadas','Recusadas']];
+const ROT_CRITICA = {aprovar:'Foi corrigida', analisar:'Não foi: reabrir', recusar:'Não importa mais', adiar:'Adiar'};
+const ROT_LICAO = {aprovar:'Virar regra fixa', recusar:'Tirar a lição', analisar:'Analisar', adiar:'Adiar'};
+const rotulos = i => i.conferir ? ROT_CRITICA : i.licao ? ROT_LICAO : ROT;
+const COM = D.comentarios || {};
+const agoraLocal = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0,16); };
+const MAX_MADRUGADA = 10;
+let verTodasMadrugadas = false;
+const ABAS = [['todas','Problemas desta pauta'],['pendentes','Pendentes'],['aprovadas','Aprovadas'],['voltaram','Voltaram'],['resolvidas','Resolvidas'],['recusadas','Recusadas'],['criticas','Suas críticas'],['licoes','Lições novas']];
+const tipo = i => i.tipo || (i.licao ? 'licao' : i.conferir ? 'critica' : 'problema');
+const problemas = () => P.itens.filter(i => tipo(i) === 'problema');
 const SIT = {pendente:'pendente', adiada:'adiada', aprovada:'aprovada', voltou:'voltou', resolvida:'resolvida', recusada:'recusada'};
 let aba = (location.hash.slice(1) || 'todas'), filtro = 'todas', prio = 'todas';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const todos = () => [...P.itens, ...FORA];
 
 function naAba(i){
-  const s = i.situacao;
+  const s = i.situacao, t = tipo(i);
+  if (aba === 'criticas') return t === 'critica' && P.itens.includes(i);
+  if (aba === 'licoes') return t === 'licao' && P.itens.includes(i);
+  if (t !== 'problema') return false;
   if (aba === 'todas') return P.itens.includes(i);
   if (aba === 'pendentes') return s === 'pendente' || s === 'adiada';
   if (aba === 'aprovadas') return s === 'aprovada' || s === 'voltou';
@@ -139,13 +165,14 @@ function cienciaBloco(){
 
 function cabecalho(){
   document.getElementById('sub').textContent =
-    `Semana de ${P.semana} · gerada ${String(P.gerada||'').replace('T',' ')} · ${P.itens.length} proposta(s)` +
+    `Semana de ${P.semana} · gerada ${String(P.gerada||'').replace('T',' ')} · ${problemas().length} proposta(s)` +
     (P.erros_fontes && P.erros_fontes.length ? ` · fonte com erro: ${P.erros_fontes.join('; ')}` : '');
-  const alta = P.itens.filter(i => i.gravidade === 'alta').length;
-  const acum = P.itens.filter(i => i.carregado).length;
-  const pend = P.itens.filter(i => i.situacao === 'pendente' || i.situacao === 'adiada').length;
-  const voltou = todos().filter(i => i.situacao === 'voltou').length;
-  const resol = FORA.filter(i => i.situacao === 'resolvida').length;
+  const PR = problemas();
+  const alta = PR.filter(i => i.gravidade === 'alta').length;
+  const acum = PR.filter(i => i.carregado).length;
+  const pend = PR.filter(i => i.situacao === 'pendente' || i.situacao === 'adiada').length;
+  const voltou = todos().filter(i => tipo(i) === 'problema' && i.situacao === 'voltou').length;
+  const resol = FORA.filter(i => tipo(i) === 'problema' && i.situacao === 'resolvida').length;
   const box = (n, r) => `<div class="box"><div class="n">${n}</div><div class="r">${esc(r)}</div></div>`;
   document.getElementById('resumo').innerHTML =
     box(alta, 'prioridade alta') + box(pend, 'esperando decisão') + box(acum, 'acumuladas de semanas anteriores') +
@@ -212,14 +239,49 @@ function retentativas(){
       <td>${t.erro_comum ? esc(t.erro_comum) + ` (${t.erro_comum_pct}%)` : '-'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+function criados(){
+  const el = document.getElementById('criados'), G = P.criados || [];
+  if (!G.length) { el.style.display = 'none'; return; }
+  const total = G.reduce((n, g) => n + g.itens.length, 0);
+  const linha = it => {
+    const c = COM[it.id] || {};
+    return `<div class="criado" data-id="${esc(it.id)}">
+      <div>${it.link ? `<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.titulo)}</a>` : esc(it.titulo)}<small>${esc(it.quando)}</small></div>
+      <div class="bt"><button type="button" data-r="gostei" aria-pressed="${c.reacao==='gostei'}">Ficou bom</button>
+        <button type="button" data-r="critica" aria-pressed="${c.reacao==='critica'}">Criticar</button></div>
+      <div class="form"><textarea aria-label="Crítica" placeholder="O que não ficou bom? Vai para o registro das suas críticas.">${esc(c.reacao==='critica' ? c.texto : '')}</textarea><button type="button" class="enviar">Registrar crítica</button></div>
+      ${c.reacao ? `<div class="feito">${c.reacao === 'gostei' ? 'Marcado como bom' : 'Crítica registrada' + (c.registrado === false ? ' só aqui (o registro externo falhou)' : '')} em ${esc(String(c.quando).replace('T',' '))}</div>` : ''}
+    </div>`;
+  };
+  el.innerHTML = `<h2>O que foi criado na semana (${total})</h2>
+    <p class="nota-serie" style="margin:0 0 10px">Abra, veja e marque "ficou bom" ou critique. A crítica vai para o mesmo registro das suas outras críticas.</p>
+    ${G.map((g, k) => `<details ${k === 0 ? 'open' : ''}><summary>${esc(g.grupo)} (${g.itens.length})</summary>${g.itens.map(linha).join('')}</details>`).join('')}`;
+  el.querySelectorAll('.criado').forEach(row => {
+    const id = row.dataset.id, form = row.querySelector('.form'), ta = row.querySelector('textarea');
+    const enviar = async (reacao, texto) => {
+      const r = await fetch('/api/comentar', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id, reacao, texto})});
+      const j = await r.json();
+      if (!j.ok) { document.getElementById('aviso').textContent = 'Não salvou: ' + (j.erro||''); return; }
+      COM[id] = {reacao, texto, quando: agoraLocal(), registrado: j.registrado};
+      criados();
+    };
+    row.querySelector('[data-r=gostei]').onclick = () => enviar('gostei', '');
+    row.querySelector('[data-r=critica]').onclick = () => { form.classList.toggle('aberto'); ta.focus(); };
+    row.querySelector('.enviar').onclick = () => ta.value.trim() ? enviar('critica', ta.value) : ta.focus();
+  });
+}
+
 function abas(){
   const n = Object.fromEntries(ABAS.map(([k]) => [k, 0]));
   const salva = aba;
   ABAS.forEach(([k]) => { aba = k; n[k] = todos().filter(naAba).length; });
   aba = salva;
   document.getElementById('abas').innerHTML = ABAS.map(([k, r]) =>
-    `<a href="#${k}" data-a="${k}" ${k === aba ? 'aria-current="page"' : ''}>${esc(r)} (${n[k]})</a>`).join('');
-  document.querySelectorAll('#abas a').forEach(a => a.onclick = ev => { ev.preventDefault(); aba = a.dataset.a; history.replaceState(null, '', '#' + aba); filtro = 'todas'; tudo(); });
+    `<a href="#${k}" data-a="${k}" ${k === aba ? 'aria-current="page"' : ''}>${esc(r)} (${n[k]})</a>`).join('') +
+    ((P.criados||[]).length ? `<a href="#criados" id="ir-criados">O que foi criado (${P.criados.reduce((n, g) => n + g.itens.length, 0)})</a>` : '');
+  const ir = document.getElementById('ir-criados');
+  if (ir) ir.onclick = ev => { ev.preventDefault(); document.getElementById('criados').scrollIntoView({behavior:'smooth'}); };
+  document.querySelectorAll('#abas a[data-a]').forEach(a => a.onclick = ev => { ev.preventDefault(); aba = a.dataset.a; history.replaceState(null, '', '#' + aba); filtro = 'todas'; tudo(); });
   const prios = ['todas','alta','média','baixa'];
   const contaP = p => todos().filter(naAba).filter(i => p === 'todas' || i.gravidade === p).length;
   document.getElementById('prioridade').innerHTML = '<span class="rot">Prioridade:</span>' + prios.map(p =>
@@ -253,8 +315,17 @@ function historia(i){
 
 function lista(){
   const el = document.getElementById('lista');
-  const itens = todos().filter(naAba).filter(i => prio === 'todas' || i.gravidade === prio).filter(i => filtro === 'todas' || i.fonte === filtro);
+  let itens = todos().filter(naAba).filter(i => prio === 'todas' || i.gravidade === prio).filter(i => filtro === 'todas' || i.fonte === filtro);
   if (!itens.length) { el.innerHTML = '<p class="vazio">Nada aqui.</p>'; progresso(); return; }
+  // Avisos da madrugada: só os 10 maiores; o resto fica recolhido (é onde mora o ruído).
+  const madr = itens.filter(i => i.fonte === 'madrugadas');
+  let escondidos = 0;
+  if (!verTodasMadrugadas && madr.length > MAX_MADRUGADA) {
+    const ordem = {alta:0, 'média':1, baixa:2};
+    const manter = new Set([...madr].sort((a, b) => (ordem[a.gravidade] - ordem[b.gravidade]) || ((b.vezes||0) - (a.vezes||0))).slice(0, MAX_MADRUGADA));
+    escondidos = madr.length - MAX_MADRUGADA;
+    itens = itens.filter(i => i.fonte !== 'madrugadas' || manter.has(i));
+  }
   el.innerHTML = itens.map(i => {
     const d = DEC[i.id] || {};
     const g = i.gravidade === 'alta' ? 'g-alta' : i.gravidade === 'média' ? 'g-media' : '';
@@ -270,9 +341,12 @@ function lista(){
         ${i.carregado ? `<span class="pill">fora da fonte desde ${esc(i.fora_da_fonte_desde)}</span>` : ''}
         ${i.ja_aprovado ? `<span class="pill">aprovado em ${esc(i.ja_aprovado)}</span>` : ''}
         ${i.adiado_em ? `<span class="pill">adiado em ${esc(i.adiado_em)}</span>` : ''}
-        ${naPauta ? `<span class="estado">${d.decisao ? 'Decidido: ' + ROT[d.decisao] + (d.enviado ? ' · enviado' : '') : 'Sem decisão'}</span>` : ''}</div>
+        ${naPauta ? `<span class="estado">${d.decisao ? 'Decidido: ' + rotulos(i)[d.decisao] + (d.enviado ? ' · enviado' : '') : 'Sem decisão'}</span>` : ''}</div>
       <p class="titulo">${esc(i.titulo)}</p>
-      ${impacto.length ? `<div class="impacto"><b>Impacto</b>${esc(impacto.join('. '))}</div>` : ''}
+      ${i.conferir ? `<div class="lado"><div><b>O que você disse</b>${esc(String((i.evidencia||[])[0]||'').replace(/^O que você disse: /,''))}</div>
+        <div><b>O que foi feito</b>${esc(i.correcao || 'pendente')}</div></div>` : ''}
+      ${impacto.length && !i.conferir && !i.licao ? `<div class="impacto"><b>Impacto</b>${esc(impacto.join('. '))}</div>` : ''}
+      ${(i.membros||[]).length ? `<details><summary>Avisos deste projeto (${i.membros.length})</summary><ul>${i.membros.map(m => `<li>${esc(m)}</li>`).join('')}</ul></details>` : ''}
       ${ex.aconteceu ? `<dl class="expl">
         <dt>O que aconteceu</dt><dd>${esc(ex.aconteceu)}</dd>
         <dt>O que a proposta faz</dt><dd>${esc(ex.muda)}</dd>
@@ -283,11 +357,13 @@ function lista(){
       ${i.proposta ? `<details><summary>Detalhe técnico</summary><p>${esc(i.proposta)}</p></details>` : ''}
       ${(i.evidencia||[]).length ? `<details><summary>Evidência (${i.evidencia.length})</summary><ul>${i.evidencia.map(e => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}
       ${historia(i)}
-      ${naPauta ? `<div class="acoes">${Object.entries(ROT).map(([k,v]) =>
+      ${naPauta ? `<div class="acoes">${Object.entries(rotulos(i)).map(([k,v]) =>
         `<button type="button" data-d="${k}" aria-pressed="${d.decisao===k}">${v}</button>`).join('')}</div>
       <textarea placeholder="Nota (opcional): o que analisar, por que recusou, até quando adiar…" aria-label="Nota">${esc(d.nota||'')}</textarea>` : ''}
     </article>`;
-  }).join('');
+  }).join('') + (escondidos ? `<button type="button" class="mais" id="mais-madr">Mostrar mais ${escondidos} aviso(s) da madrugada (os menores)</button>` : '');
+  const mais = document.getElementById('mais-madr');
+  if (mais) mais.onclick = () => { verTodasMadrugadas = true; lista(); };
   el.querySelectorAll('.item').forEach(card => {
     const id = card.dataset.id, ta = card.querySelector('textarea');
     if (!ta) return;
@@ -301,15 +377,17 @@ function lista(){
 }
 
 function progresso(){
-  const n = P.itens.filter(i => (DEC[i.id]||{}).decisao).length;
-  document.getElementById('progresso').textContent = `Decididas ${n} de ${P.itens.length}`;
+  const PR = problemas(), CR = P.itens.filter(i => tipo(i) === 'critica');
+  const n = PR.filter(i => (DEC[i.id]||{}).decisao).length;
+  const c = CR.filter(i => (DEC[i.id]||{}).decisao).length;
+  document.getElementById('progresso').textContent = `Decididas ${n} de ${PR.length}` + (CR.length ? ` · críticas conferidas ${c} de ${CR.length}` : '');
 }
 
 async function salvar(id, decisao, nota, soNota){
   const r = await fetch('/api/decidir', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id, decisao, nota})});
   const aviso = document.getElementById('aviso');
   if (!r.ok) { aviso.textContent = 'Não salvou: ' + (await r.text()); return; }
-  if (!decisao && !nota) delete DEC[id]; else DEC[id] = {...(DEC[id]||{}), decisao, nota, quando: new Date().toISOString().slice(0,16)};
+  if (!decisao && !nota) delete DEC[id]; else DEC[id] = {...(DEC[id]||{}), decisao, nota, quando: agoraLocal()};
   const it = P.itens.find(i => i.id === id);
   if (it && !soNota) it.situacao = !decisao || decisao === 'adiar' ? (decisao ? 'adiada' : 'pendente') : decisao === 'recusar' ? 'recusada' : 'aprovada';
   aviso.textContent = soNota ? 'Nota salva.' : 'Salvo.';
@@ -325,7 +403,7 @@ document.getElementById('fechar').onclick = async () => {
 };
 
 function tudo(){ cabecalho(); abas(); lista(); }
-cienciaBloco(); evolucao(); retentativas(); tudo();
+cienciaBloco(); evolucao(); criados(); retentativas(); tudo();
 </script>
 </body>
 </html>

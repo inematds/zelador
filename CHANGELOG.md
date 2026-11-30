@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.2 — 2026-11-30
+
+- Menos ruído: os avisos da madrugada viram um cartão por projeto (pasta da rotina ou do log); o painel abre os 10 maiores e recolhe o resto; aviso de uma noite só, sem grupo, desce para prioridade baixa.
+- Suas críticas (fonte opcional `pauta.criticas`, blocos com Motivo/Detalhes/Correção): aba própria com "o que você disse" ao lado de "o que foi feito"; "foi corrigida" encerra, "não foi: reabrir" vira pendência ao fechar a semana. Só a crítica sem correção acumula.
+- Lições novas da semana (arquivos de lições com data): aba própria; "virar regra fixa" e "tirar a lição" vão para as pendências ao fechar. Lição não acumula e não entra no gráfico.
+- O que foi criado na semana: repositórios novos (`pauta.criados_repos`) e fontes configuradas (`pauta.criados`, SQLite só leitura ou JSON Lines), agrupados, com "ficou bom" ou crítica; a crítica roda o `painel.critica_comando`, se houver.
+- Contas, resumo, gráfico e explicação por IA olham só os problemas; críticas e lições não gastam as chamadas de IA.
+- Item antigo fora da pauta e sem decisão fica arquivado, não conta como pendente.
+
 ## 1.3.2 — 2026-11-30
 
 - Proposta sem decisão acumula: continua na pauta da semana seguinte, com "há N semanas sem decisão" e "fora da fonte desde", até alguém decidir. "Adiar" volta na semana seguinte. Limite ou pendência fechada no arquivo de origem vira "resolvida".

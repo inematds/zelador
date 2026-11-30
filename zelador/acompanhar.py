@@ -14,7 +14,9 @@ Situações de um item:
 """
 import datetime as dt
 import json
+import re
 import sqlite3
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -50,9 +52,14 @@ def carregar_historico(cfg):
     return h
 
 
+def tipo(it):
+    """problema (entra nas contas e no gráfico), critica (a pessoa conferir) ou licao (virar regra)."""
+    return 'licao' if it.get('licao') else 'critica' if it.get('conferir') else 'problema'
+
+
 def registrar(h, it, semana):
     e = h.setdefault(it['id'], {'fonte': it['fonte'], 'titulo': it['titulo'], 'semanas': []})
-    e.update(fonte=it['fonte'], titulo=it['titulo'], gravidade=it.get('gravidade', 'média'))
+    e.update(fonte=it['fonte'], titulo=it['titulo'], gravidade=it.get('gravidade', 'média'), tipo=tipo(it))
     if semana not in e['semanas']:
         e['semanas'] = sorted(e['semanas'] + [semana])
 
@@ -70,6 +77,9 @@ def carregar_pendentes(anterior, atuais_ids, dec):
     for it in (anterior or {}).get('itens', []):
         d = (dec.get(it['id']) or {}).get('decisao')
         if it['id'] in atuais_ids or d not in (None, '', 'adiar') or it['fonte'] in FECHAM_NA_FONTE:
+            continue
+        # Lição já está no arquivo dela; crítica com correção registrada já andou: nenhuma vira fila infinita.
+        if it.get('licao') or (it.get('conferir') and not str(it.get('correcao', '')).lower().startswith('pendente')):
             continue
         novo = {k: v for k, v in it.items() if k not in ('ja_aprovado',)}
         novo['carregado'] = True
@@ -106,6 +116,10 @@ def situacao(it_id, h, dec, semana_atual, item_atual=None):
         return 'voltou' if any(s > (d.get('semana') or quando) for s in semanas) else 'aprovada'
     if not na_fonte and e.get('fonte') in FECHAM_NA_FONTE:
         return 'resolvida'
+    if item_atual is None and not na_fonte:
+        # Fora da pauta atual e sem decisão: não foi carregado (aviso avulso que virou grupo, lição antiga).
+        # Não é pendente de verdade — a pendência viva está na pauta.
+        return 'arquivada'
     return 'adiada' if decisao == 'adiar' else 'pendente'
 
 
@@ -131,10 +145,11 @@ def evolucao(cfg, h):
     datas = sorted({s for e in h.values() for s in e.get('semanas', [])})
     dec = ler(config.dados(cfg) / 'decisoes.json', {})
     # "Esperando decisão" sai da própria pauta daquela data (com os carregados), para bater com o painel.
-    na_pauta = {p.get('semana'): {i['id'] for i in p.get('itens', [])} for p in pautas(cfg)}
+    # Crítica e lição não são problemas do sistema: ficam fora da evolução.
+    na_pauta = {p.get('semana'): {i['id'] for i in p.get('itens', []) if tipo(i) == 'problema'} for p in pautas(cfg)}
     out, vistos, antes = [], set(), set()
     for s in datas:
-        agora = {i for i, e in h.items() if s in e.get('semanas', [])}
+        agora = {i for i, e in h.items() if s in e.get('semanas', []) and e.get('tipo', 'problema') == 'problema'}
         novos = agora - vistos
         voltaram = (agora - antes) & vistos
         resolvidos = antes - agora
@@ -205,6 +220,123 @@ def retentativas(cfg, hoje=None):
             tabela.append(t)
     tabela.sort(key=lambda t: -t['repetiu'])
     return tabela
+
+
+def _id_criado(grupo, titulo, link):
+    import hashlib
+    return hashlib.sha1(f'{grupo}|{titulo}|{link}'.encode()).hexdigest()[:10]
+
+
+def _web(remoto):
+    """URL do remoto git em forma de página (git@host:dono/repo.git → https://host/dono/repo)."""
+    r = remoto.strip()
+    m = re.match(r'git@([^:]+):(.+?)(\.git)?$', r)
+    if m:
+        return f'https://{m.group(1)}/{m.group(2)}'
+    return re.sub(r'\.git$', '', re.sub(r'//[^@/]+@', '//', r)) if r.startswith('http') else ''
+
+
+def repos_novos(cfg, desde):
+    """Repositórios git das raízes cujo primeiro commit é desta semana."""
+    out = []
+    for raiz in config.raizes(cfg):
+        if not raiz.is_dir():
+            continue
+        for d in sorted(raiz.iterdir()):
+            if not (d / '.git').exists():
+                continue
+            try:
+                r = subprocess.run(['git', '-C', str(d), 'log', '--reverse', '--format=%cs', '--max-count=100000'],
+                                   capture_output=True, text=True, timeout=20)
+                primeiro = r.stdout.split('\n', 1)[0].strip()
+                if not primeiro or primeiro < desde:
+                    continue
+                remoto = subprocess.run(['git', '-C', str(d), 'remote', 'get-url', 'origin'],
+                                        capture_output=True, text=True, timeout=10).stdout
+            except Exception:
+                continue
+            out.append({'titulo': d.name, 'link': _web(remoto), 'quando': primeiro, 'grupo': 'repositórios novos'})
+    return out
+
+
+def criados(cfg, hoje=None):
+    """O que foi criado na semana, por grupo: repositórios novos e o que as fontes configuradas listarem."""
+    hoje = hoje or dt.date.today()
+    desde = f'{hoje - dt.timedelta(days=7):%F}'
+    linhas, erros = [], []
+    if cfg['pauta'].get('criados_repos'):
+        linhas += repos_novos(cfg, desde)
+    for f in cfg['pauta'].get('criados', []):
+        try:
+            if f.get('banco'):
+                banco = Path(f['banco']).expanduser()
+                if not banco.is_file():
+                    continue
+                con = sqlite3.connect(f'file:{banco}?mode=ro', uri=True, timeout=10)
+                try:
+                    for titulo, link, quando, grupo in con.execute(f['consulta'], (desde,)).fetchall():
+                        linhas.append({'titulo': titulo, 'link': link, 'quando': str(quando)[:16],
+                                       'grupo': grupo or f['nome']})
+                finally:
+                    con.close()
+            elif f.get('jsonl'):
+                arq = Path(f['jsonl']).expanduser()
+                if not arq.is_file():
+                    continue
+                for l in arq.read_text(errors='replace').splitlines():
+                    try:
+                        o = json.loads(l)
+                    except ValueError:
+                        continue
+                    quando = str(o.get(f.get('quando', 'quando'), ''))
+                    if quando[:10] < desde:
+                        continue
+                    grupo = o.get(f['grupo']) if f.get('grupo') else None
+                    linhas.append({'titulo': str(o.get(f.get('titulo', 'titulo'), ''))[:200],
+                                   'link': str(o.get(f.get('link', 'link'), '')), 'quando': quando[:16].replace('T', ' '),
+                                   'grupo': f"{f['nome']} · {grupo}" if grupo else f['nome']})
+        except Exception as e:
+            erros.append(f"{f.get('nome', '?')}: {e}")
+    grupos = {}
+    for l in linhas:
+        l['id'] = _id_criado(l['grupo'], l['titulo'], l['link'])
+        grupos.setdefault(l['grupo'], []).append(l)
+    saida = [{'grupo': g, 'itens': sorted(v, key=lambda x: x['quando'], reverse=True)} for g, v in grupos.items()]
+    saida.sort(key=lambda g: (g['grupo'] != 'repositórios novos', -len(g['itens'])))
+    return saida, erros
+
+
+def comentar(cfg, corpo, achar_item):
+    """Gostei / crítica sobre algo criado. Crítica roda o `painel.critica_comando`, se houver."""
+    it = achar_item(corpo.get('id'))
+    if not it or corpo.get('reacao') not in ('gostei', 'critica'):
+        return None
+    texto = str(corpo.get('texto', ''))[:2000]
+    if corpo['reacao'] == 'critica' and not texto.strip():
+        return {'erro': 'escreva a crítica'}
+    arq = config.dados(cfg) / 'comentarios.json'
+    c = ler(arq, {})
+    c[it['id']] = {'reacao': corpo['reacao'], 'texto': texto, 'quando': dt.datetime.now().isoformat(timespec='minutes'),
+                   'grupo': it['grupo'], 'titulo': it['titulo'], 'link': it['link']}
+    arq.write_text(json.dumps(c, ensure_ascii=False, indent=1))
+    saida = ''
+    cmd = cfg['painel'].get('critica_comando') or []
+    if corpo['reacao'] == 'critica' and cmd:
+        troca = {'{grupo}': it['grupo'], '{titulo}': it['titulo'], '{link}': it['link'], '{texto}': texto}
+        args = []
+        for a in cmd:
+            for k, v in troca.items():
+                a = a.replace(k, v)
+            args.append(a)
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+            saida = (r.stdout or r.stderr).strip()[:300]
+            c[it['id']]['registrado'] = r.returncode == 0
+        except Exception as e:
+            saida = f'não registrou: {e}'
+            c[it['id']]['registrado'] = False
+        arq.write_text(json.dumps(c, ensure_ascii=False, indent=1))
+    return {'ok': True, 'saida': saida, 'registrado': c[it['id']].get('registrado')}
 
 
 def ciencia_pendente(cfg, semana=None):
