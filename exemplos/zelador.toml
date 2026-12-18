@@ -62,6 +62,21 @@ fecha_dias_sem_voltar = 21         # falha que volta só fecha se o último cons
 madrugada_dias_fora = 7            # aviso da madrugada que não aparece há N dias fecha
 validar_semanas_atras = 3          # prova: triagem da pauta de N semanas atrás conferida nas seguintes
 
+[conserto]                         # fase 3: um agente conserta itens das faixas "conserta" e "investiga" (opcional)
+ligado = false
+comando = []                       # o agente: pedido no stdin, roda na cópia de trabalho; precisa ler e editar arquivos
+                                   # ex.: ["claude", "-p", "--permission-mode", "acceptEdits", "--allowedTools", "Read", "Edit", "Write"]
+revisor = []                       # revisor independente (outro modelo de preferência), devolve {"aprova", "motivo"};
+                                   # vazio = nada é aplicado sozinho
+revisor_cwd = ""
+ignorar = []                       # projetos em que o agente não mexe
+max_por_rodada = 3
+max_por_semana = 12
+max_tentativas = 2                 # depois disso o item sobe para você
+max_linhas = 300
+
+[conserto.apelidos]                # nome no título → pasta do projeto, quando forem diferentes
+
 [painel]
 enderecos = ["127.0.0.1"]          # só a sua máquina; acrescente o IP da VPN (Tailscale) para o celular
 porta = 8810

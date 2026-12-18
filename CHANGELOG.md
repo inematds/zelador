@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.2 — 2026-12-18
+
+- **Fase 3: o agente conserta** (`zelador consertar`, `[conserto]`, timer todo dia 05:30 e segunda 08:30). Até `max_por_rodada` itens das faixas "conserta" e "investiga", teto de `max_por_semana` chamadas. Cada tentativa numa cópia separada (git worktree, ramo `zelador/<id>`): a pasta da pessoa não é tocada. O agente grava `ZELADOR-RESULTADO.json` (feito, resumo, pergunta ao dono). Conferência sem IA: há mudança, nada apagado, nenhum arquivo proibido (segredos, chaves, workflows, ganchos, bancos), diff até `max_linhas`, .py/.json/.sh válidos; testes do projeto com "não piorar" (anota o que já falhava; nenhum teste passando ou testes que não rodam = não mexe); revisor independente obrigatório (sem revisor, nada é aplicado). Aprovado: commit, rebase se o projeto andou, avanço rápido sem conflito, sem push; o item vai para `fechados.json` e reabre se voltar. O agente fez a parte dele e deixou uma decisão: aplica e a pergunta sobe. Falhou `max_tentativas` vezes ou precisa do dono: sobe para "só você" com o motivo. Sem cota (saída 75): adia sem contar. Relatório em `<dados>/consertos/` com o comando de voltar atrás; aviso só quando algo foi tentado.
+- Triagem acha o projeto também pela unidade do systemd, pelo nome no começo do título (com `conserto.apelidos`) e por nome de pasta citado no título; grupo "nenhuma falha nova" fecha sozinho.
+
 ## 1.8.2 — 2026-12-18
 
 - **Fase 2 da triagem** (`triagem.fechar`): o grupo "fecha sozinho" sai da pauta e fica em `<dados>/fechados.json`, com o motivo. Reabre sozinho se acontecer de novo (falha que volta: ocorrência nova; outras fontes: a fonte gera de novo com evidência que não existia no fechamento). O que voltou depois de fechado vai para "agente investiga" e nunca fecha sozinho outra vez. Crítica com correção registrada não fecha aqui: espera um revisor independente. A triagem roda antes do `explicar`, para não gastar IA com o que fecha. O aviso diz quantos fecharam e quantos reabriram; o relatório lista os dois.

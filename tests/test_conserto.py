@@ -1,0 +1,199 @@
+"""Fase 3: agente e revisor falsos, repositório git de verdade num diretório temporário."""
+import datetime as dt
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from zelador import acompanhar, config, conserto, pauta, triagem
+
+HOJE = dt.date(2026, 12, 21)
+
+AGENTE = r'''
+import json, os, sys
+pedido = sys.stdin.read()
+modo = os.environ.get('MODO_AGENTE', 'conserta')
+open(os.environ['LOG_AGENTE'], 'a').write(os.getcwd() + '\n')
+if modo == 'conserta':
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    res = {'feito': True, 'resumo': 'soma corrigida'}
+elif modo == 'quebra':
+    open('app.py', 'w').write('def soma(a, b):\n    return a - b\n')
+    res = {'feito': True, 'resumo': 'mexi'}
+elif modo == 'segredo':
+    open('.env', 'w').write('X=1\n')
+    res = {'feito': True, 'resumo': 'env'}
+elif modo == 'apaga':
+    os.remove('app.py')
+    res = {'feito': True, 'resumo': 'apaguei'}
+elif modo == 'meio':
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    res = {'feito': True, 'resumo': 'soma corrigida', 'precisa_do_dono': True, 'pergunta': 'troco o catálogo do outro projeto?'}
+elif modo == 'dono':
+    res = {'feito': False, 'precisa_do_dono': True, 'pergunta': 'pode gastar com a API X?'}
+elif modo == 'cota':
+    sys.exit(75)
+else:
+    res = {'feito': False, 'resumo': 'não achei a causa'}
+open('ZELADOR-RESULTADO.json', 'w').write(json.dumps(res))
+'''
+
+
+def git(p, *a):
+    return subprocess.run(['git', '-C', str(p), *a], capture_output=True, text=True, check=True).stdout
+
+
+class Conserto(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.proj = self.home / 'projetos' / 'loja'
+        (self.proj / 'tests').mkdir(parents=True)
+        (self.proj / 'app.py').write_text('def soma(a, b):\n    return a * b\n')
+        (self.proj / 'tests' / 'test_app.py').write_text(
+            'import sys, unittest\nsys.path.insert(0, ".")\nfrom app import soma\n\n'
+            'class T(unittest.TestCase):\n    def test_um(self):\n        self.assertEqual(soma(2, 2), 4)\n')
+        git(self.proj, 'init', '-q', '-b', 'main')
+        git(self.proj, 'config', 'user.email', 'teste' + chr(64) + 'local')
+        git(self.proj, 'config', 'user.name', 'teste')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-q', '-m', 'inicio')
+        (self.proj / 'rascunho.txt').write_text('sujo, não commitado\n')  # pasta da pessoa com trabalho aberto
+        self.env = mock.patch.dict(os.environ, {'HOME': str(self.home),
+                                                'ZELADOR_CONFIG': str(self.home / 'nao-existe.toml'),
+                                                'LOG_AGENTE': str(self.home / 'agente.log')})
+        self.env.start()
+        self.cfg = config.carregar()
+        self.cfg['geral']['raizes'] = [str(self.home / 'projetos')]
+        self.cfg['geral']['dados'] = str(self.home / 'dados')
+        ag = self.home / 'agente.py'
+        ag.write_text(AGENTE)
+        rev = self.home / 'revisor.py'
+        rev.write_text('import sys, json, os\nsys.stdin.read()\n'
+                       'print(json.dumps({"aprova": os.environ.get("REVISOR", "sim") == "sim", "motivo": "ok"}))\n')
+        self.cfg['conserto'].update(ligado=True, comando=['python3', str(ag)], revisor=['python3', str(rev)])
+        self.item = pauta.item('falhas que voltam', 'loja: soma errada no caixa', 'corrigir a soma', ['caixa somou errado'],
+                               'alta', projetos=['loja'], vezes=5, consertos=[{'data': '2026-12-20', 'segurou': False}])
+        self.item['faixa'] = 'conserta'
+        (config.dados(self.cfg, 'pautas') / f'{HOJE:%F}.json').write_text(
+            json.dumps({'semana': f'{HOJE:%F}', 'itens': [self.item]}))
+        self.aviso = mock.patch('zelador.avisar.avisar', return_value='ok')
+        self.aviso.start()
+
+    def tearDown(self):
+        self.aviso.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def rodar(self, modo, revisor='sim'):
+        with mock.patch.dict(os.environ, {'MODO_AGENTE': modo, 'REVISOR': revisor}):
+            return conserto.rodar(self.cfg, hoje=HOJE)
+
+    def estado(self):
+        return json.loads((config.dados(self.cfg) / 'consertos.json').read_text())
+
+    def test_conserta_aplica_no_projeto_sem_tocar_o_rascunho(self):
+        r = self.rodar('conserta')
+        f = r['feito'][0]
+        self.assertEqual(f['resultado'], 'consertado', f)
+        self.assertIn('return a + b', (self.proj / 'app.py').read_text())
+        self.assertEqual((self.proj / 'rascunho.txt').read_text(), 'sujo, não commitado\n')
+        self.assertIn('conserto automático', git(self.proj, 'log', '-1', '--format=%s'))
+        self.assertNotIn('zelador/', git(self.proj, 'branch'))  # ramo apagado depois do avanço
+        self.assertEqual(git(self.proj, 'worktree', 'list').count('\n'), 1)
+        self.assertFalse((self.proj / 'ZELADOR-RESULTADO.json').exists())
+        self.assertIn('revert', f['reverter'])
+        # na próxima pauta, o item sai (fechado com o commit)
+        itens = [dict(self.item)]
+        triagem.triar(self.cfg, itens, HOJE)
+        conserto.ajustar_triagem(self.cfg, itens)
+        self.assertEqual(itens[0]['faixa'], 'fecha')
+
+    def test_testes_quebrados_depois_nao_aplica_e_sobe_na_segunda(self):
+        antes = git(self.proj, 'rev-parse', 'HEAD')
+        r = self.rodar('quebra')
+        self.assertEqual(r['feito'][0]['resultado'], 'falhou')
+        self.assertIn('testes falharam', r['feito'][0]['motivo'])
+        self.assertEqual(git(self.proj, 'rev-parse', 'HEAD'), antes)
+        self.assertNotIn('zelador/', git(self.proj, 'branch'))
+        self.rodar('nada')
+        e = self.estado()[self.item['id']]
+        self.assertIn('2×', e['subiu']['motivo'])
+        self.assertEqual(self.rodar('conserta')['feito'], [])  # não tenta mais
+        itens = [dict(self.item)]
+        conserto.ajustar_triagem(self.cfg, itens)
+        self.assertEqual(itens[0]['faixa'], 'voce')
+
+    def test_travas_de_arquivo(self):
+        self.assertIn('proibido', self.rodar('segredo')['feito'][0]['motivo'])
+        self.assertIn('apagou', self.rodar('apaga')['feito'][0]['motivo'])
+        self.assertFalse((self.proj / '.env').exists())
+        self.assertTrue((self.proj / 'app.py').exists())
+
+    def test_revisor_reprova_nao_aplica(self):
+        r = self.rodar('conserta', revisor='nao')
+        self.assertIn('revisor independente reprovou', r['feito'][0]['motivo'])
+        self.assertIn('a * b', (self.proj / 'app.py').read_text())
+
+    def test_sem_revisor_nao_aplica(self):
+        self.cfg['conserto']['revisor'] = []
+        r = self.rodar('conserta')
+        self.assertIn('sem revisor', r['feito'][0]['motivo'])
+
+    def test_precisa_do_dono_sobe_na_hora(self):
+        r = self.rodar('dono')
+        self.assertEqual(r['feito'][0]['resultado'], 'precisa_do_dono')
+        self.assertIn('API X', self.estado()[self.item['id']]['subiu']['motivo'])
+
+    def test_fez_a_parte_dele_e_deixou_pergunta(self):
+        r = self.rodar('meio')
+        self.assertEqual(r['feito'][0]['resultado'], 'consertado')
+        self.assertIn('a + b', (self.proj / 'app.py').read_text())
+        itens = [dict(self.item)]
+        conserto.ajustar_triagem(self.cfg, itens)
+        self.assertEqual(itens[0]['faixa'], 'voce')
+        self.assertIn('catálogo do outro projeto', itens[0]['motivo_faixa'])
+
+    def test_sem_cota_adia_sem_contar(self):
+        r = self.rodar('cota')
+        self.assertEqual(r['feito'][0]['resultado'], 'adiado')
+        self.assertEqual(self.estado()[self.item['id']]['tentativas'], [])
+
+    def test_teste_ja_quebrado_vale_nao_piorar(self):
+        (self.proj / 'tests' / 'test_velho.py').write_text(
+            'import unittest\nclass V(unittest.TestCase):\n    def test_velho(self):\n        self.fail("antigo")\n')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-qm', 'teste velho quebrado')
+        r = self.rodar('conserta')
+        self.assertEqual(r['feito'][0]['resultado'], 'consertado', r)
+        self.assertTrue(any('test_velho' in x for x in r['feito'][0]['ja_falhavam']))
+        # quebrar outro teste continua reprovando
+        self.item['id'] = 'outro'
+        (config.dados(self.cfg, 'pautas') / f'{HOJE:%F}.json').write_text(
+            json.dumps({'semana': f'{HOJE:%F}', 'itens': [self.item]}))
+        r2 = self.rodar('quebra')
+        self.assertIn('testes falharam', r2['feito'][0]['motivo'])
+
+    def test_testes_que_nem_rodam_nao_mexe(self):
+        (self.proj / 'tests' / 'test_app.py').write_text('import sys\nsys.exit(3)\n')
+        git(self.proj, 'commit', '-qam', 'testes travados')
+        r = self.rodar('conserta')
+        self.assertEqual(r['feito'][0]['resultado'], 'pulado')
+        self.assertFalse((self.home / 'agente.log').exists())
+
+    def test_tetos_desligado_e_simular(self):
+        self.cfg['conserto']['ligado'] = False
+        self.assertIn('desligado', conserto.rodar(self.cfg, hoje=HOJE)['motivo'])
+        s = conserto.rodar(self.cfg, simular=True, hoje=HOJE)
+        self.assertEqual(s['candidatos'], 1)
+        self.cfg['conserto'].update(ligado=True, max_por_semana=0)
+        self.assertEqual(self.rodar('conserta')['feito'], [])
+        self.cfg['conserto'].update(max_por_semana=12, ignorar=['loja'])
+        self.assertEqual(self.rodar('conserta')['feito'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

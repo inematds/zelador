@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.8.2'
+VERSAO = '1.9.2'
 
 PADRAO = {
     'geral': {
@@ -77,6 +77,26 @@ PADRAO = {
         'fecha_dias_sem_voltar': 21,       # falha que volta só fecha se o último conserto segurou e sumiu há N dias
         'madrugada_dias_fora': 7,          # aviso da madrugada que não aparece há N dias fecha
         'validar_semanas_atras': 3,        # prova com o histórico: triagem da pauta de N semanas atrás x as seguintes
+    },
+    'conserto': {                          # fase 3: um agente conserta as faixas "conserta" e "investiga"
+        'ligado': False,
+        'comando': [],                     # o agente: recebe o pedido no stdin, roda na cópia de trabalho ({pasta});
+                                           # precisa poder ler e editar arquivos. Sai 75 = sem cota (adia).
+        'dir_extra': ['--add-dir', '{dir}'],  # argumentos por pasta extra de leitura (registro da rotina)
+        'revisor': [],                     # revisor independente: pedido no stdin, devolve {"aprova", "motivo"};
+                                           # vazio = nada é aplicado sozinho
+        'revisor_cwd': '',
+        'faixas': ['conserta', 'investiga'],
+        'ignorar': [],                     # projetos em que o agente não mexe
+        'apelidos': {},                    # nome no título → pasta do projeto (ex.: {explicavideo = "explicavideos"})
+        'proibidos': [],                   # padrões de arquivo além dos fixos (segredos, workflows, ganchos)
+        'max_por_rodada': 3,
+        'max_por_semana': 12,              # chamadas do agente por semana (segunda a domingo)
+        'max_tentativas': 2,               # depois disso o item sobe para você
+        'max_linhas': 300,                 # teto do diff (linhas mudadas)
+        'timeout': 1500,
+        'timeout_revisor': 600,
+        'timeout_testes': 600,
     },
     'painel': {
         'enderecos': ['127.0.0.1'],

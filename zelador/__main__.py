@@ -4,6 +4,7 @@
   zelador bloco                              instrução para colar no CLAUDE.md/AGENTS.md
   zelador noite [--sem-aviso] [--horas N]    vigia da madrugada
   zelador pauta [--avisar] [--sem-ia]        pauta da semana
+  zelador consertar [--simular] [--max N]    fase 3: o agente conserta itens da pauta
   zelador painel                             formulário de decisão (aprovar/recusar/analisar/adiar)
   zelador agendar [--aplicar]                timers (systemd do usuário) ou linhas de cron
   zelador versao
@@ -13,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import agendar, config, iniciar, noite, painel, pauta
+from . import agendar, config, conserto, iniciar, noite, painel, pauta
 
 
 def main(argv=None):
@@ -31,6 +32,9 @@ def main(argv=None):
     s.add_argument('--avisar', action='store_true')
     s.add_argument('--sem-ia', action='store_true')
     sub.add_parser('painel')
+    s = sub.add_parser('consertar')
+    s.add_argument('--simular', action='store_true', help='só mostra o que faria (sem chamar o agente)')
+    s.add_argument('--max', type=int)
     s = sub.add_parser('agendar')
     s.add_argument('--aplicar', action='store_true')
     sub.add_parser('versao')
@@ -55,6 +59,8 @@ def main(argv=None):
         print(json.dumps(noite.rodar(cfg, a.horas, a.sem_aviso), ensure_ascii=False))
     elif a.acao == 'pauta':
         print(json.dumps(pauta.gerar(cfg, a.avisar, a.sem_ia), ensure_ascii=False))
+    elif a.acao == 'consertar':
+        print(json.dumps(conserto.rodar(cfg, a.max, a.simular), ensure_ascii=False, indent=1))
     elif a.acao == 'painel':
         return painel.servir(cfg)
     elif a.acao == 'agendar':

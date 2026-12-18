@@ -76,18 +76,40 @@ def classificar(it, hoje, t):
         return 'investiga', 'rotina falhou em várias noites: um agente lê o log, acha a causa e põe a proteção'
     if f == 'retentativas':
         return 'conserta', 'tentar de novo quase não salva: falhar na primeira com o motivo (conserto conhecido)'
+    if f in [g['nome'] for g in t.get('_grupos', [])] and 'nenhuma falha nova' in it.get('titulo', ''):
+        return 'fecha', 'nenhuma falha nova no grupo esta semana: só confirmação'
     if f in [g['nome'] for g in t.get('_grupos', [])] or f in [r['nome'] for r in t.get('_relatorios', [])]:
         return 'investiga', 'falhas novas de um grupo ou monitor: um agente confere se alguma chega a quem usa'
     return 'sem regra', 'nenhuma regra da triagem pegou este tipo de item'
 
 
-def _pasta(cfg, it):
-    """Repositório do item, se der para saber sem IA."""
+def pasta(cfg, it):
+    """Repositório do item, sem IA: projetos marcados, nome no começo do título ("loja: …", "loja · …"),
+    nome de pasta citado no título, ou a pasta do registro de origem."""
     raizes = config.raizes(cfg)
+    pastas = {}
+    for r in raizes:
+        if r.is_dir():
+            pastas.update({p.name: p for p in r.iterdir() if p.is_dir() and not p.name.startswith('.')})
     for nome in it.get('projetos') or []:
-        for r in raizes:
-            if (r / nome).is_dir():
-                return r / nome
+        if nome in pastas:
+            return pastas[nome]
+    unidade = (it.get('origem') or {}).get('unidade')
+    if unidade:
+        from . import pauta  # import local: pauta importa triagem
+        achou = pauta.pasta_do_projeto(unidade)
+        if achou:
+            return achou
+    titulo = it.get('titulo', '')
+    apelidos = (cfg.get('conserto') or {}).get('apelidos', {})
+    m = re.match(r'\s*`?([\w.-]+)`?\s*(?:·|:|—)', titulo)
+    if m:
+        for n in (apelidos.get(m.group(1)), m.group(1), m.group(1) + 's'):
+            if n in pastas:
+                return pastas[n]
+    citados = [n for n in pastas if len(n) >= 4 and re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', titulo)]
+    if citados:
+        return pastas[max(citados, key=len)]
     arq = (it.get('origem') or {}).get('arquivo')
     if arq:
         p = Path(arq).parent
@@ -100,7 +122,7 @@ def _pasta(cfg, it):
 
 def prontidao(cfg, it, cache):
     """O que já se sabe, sem IA, sobre deixar um agente mexer: repo, testes, árvore limpa."""
-    p = _pasta(cfg, it)
+    p = pasta(cfg, it)
     if not p:
         return 'repositório não identificado'
     if p not in cache:
@@ -237,6 +259,8 @@ def fechar(cfg, itens, hoje):
 def aplicar(cfg, itens, hoje):
     """Chamado pela pauta (antes do explicar, para não gastar IA com o que fecha). Devolve (resumo, linha do aviso)."""
     res = triar(cfg, itens, hoje)
+    from . import conserto  # import local: conserto importa triagem
+    conserto.ajustar_triagem(cfg, itens)  # o que o agente consertou sai; o que ele não conseguiu sobe para você
     fechados, reabertos = [], []
     if cfg['triagem']['fechar']:
         mantidos, fechados, reabertos = fechar(cfg, itens, hoje)
