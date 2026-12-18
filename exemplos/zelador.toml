@@ -43,6 +43,18 @@ ler_registros = true               # a IA lê o fim do registro da rotina (senha
 max_chamadas = 3
 timeout = 420
 
+[grandeza]                         # opcional: 1 sistema por semana passa pela análise de ordem de grandeza
+comando = []                       # ex.: ["claude", "-p"] (assinatura) — recebe prompt + evidência no stdin, devolve JSON
+cwd = ""
+timeout = 960
+prompt = ""                        # seu prompt; vazio = zelador/modelos/ordem-de-grandeza.md
+alvos = []                         # só estas pastas podem ser analisadas; vazio = qualquer projeto das raízes
+ignorar = []                       # pastas-hub que juntam registros de outros projetos
+repetir_semanas = 4                # o mesmo projeto só volta depois disso; os cartões valem até lá
+max_oportunidades = 6
+max_chars = 60000                  # teto da evidência mandada à IA
+extras = []                        # comandos que imprimem mais evidência; {pasta} e {nome} são trocados
+
 [painel]
 enderecos = ["127.0.0.1"]          # só a sua máquina; acrescente o IP da VPN (Tailscale) para o celular
 porta = 8810

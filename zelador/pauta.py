@@ -7,6 +7,7 @@ Fontes (cada uma só entra se existir):
   <grupos>            — FALHAS novos da semana num grupo de projetos (config pauta.grupos)
   limites             — LIMITES com status 'aberto'
   pendências paradas  — '- [ ]' com data mais velha que N dias
+  ordem de grandeza   — 1 sistema por semana passa pelo prompt de melhoria radical (config grandeza, opcional)
 """
 import datetime as dt
 import hashlib
@@ -17,7 +18,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import acompanhar, avisar, config, controle, noite, recorrencia
+from . import acompanhar, avisar, config, controle, grandeza, noite, recorrencia
 
 FONTE_SIMPLES = {
     'madrugadas': 'Uma rotina automática falhou de madrugada ou faltou memória. A proposta é abrir o log, achar a '
@@ -485,7 +486,7 @@ def explicar(cfg, itens, hoje):
     e = cfg['explicar']
     sem_causa = lambda i: i.get('origem') and cache.get(i['id'], {}).get('causa', '').startswith('Os dados não mostram')
     faltam = [i for i in itens if ('conserto' not in cache.get(i['id'], {}) or sem_causa(i))
-              and i['fonte'] != 'pendências paradas' and acompanhar.tipo(i) == 'problema']
+              and i['fonte'] not in ('pendências paradas', grandeza.FONTE) and acompanhar.tipo(i) == 'problema']
     erro = ''
     if e['comando'] and faltam:
         for k in range(0, min(len(faltam), 10 * e['max_chamadas']), 10):
@@ -536,6 +537,13 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
             itens += f()
         except Exception as e:  # uma fonte quebrada não derruba a pauta
             erros.append(f'{nome}: {e}')
+    try:  # por último: a escolha do sistema analisado usa os itens das outras fontes
+        novos, erro_g = grandeza.fonte(cfg, itens, hoje, item, sem_ia)
+        itens += novos
+        if erro_g:
+            erros.append(erro_g)
+    except Exception as e:
+        erros.append(f'{grandeza.FONTE}: {e}')
     semana = f'{hoje:%F}'
     cache_proj = {}
     # Avisos da madrugada viram um cartão por projeto. `agrupados` é o que a FONTE gerou nesta semana.

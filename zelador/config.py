@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.5.2'
+VERSAO = '1.6.2'
 
 PADRAO = {
     'geral': {
@@ -58,6 +58,18 @@ PADRAO = {
         'ler_registros': True,             # manda à IA o fim do registro da rotina, sem senhas, para achar a causa
         'max_chamadas': 3,
         'timeout': 420,
+    },
+    'grandeza': {                          # análise de ordem de grandeza de UM sistema por semana (opcional)
+        'comando': [],                     # recebe prompt + evidência no stdin, devolve JSON; vazio = desligado
+        'cwd': '',
+        'timeout': 960,
+        'prompt': '',                      # arquivo com o seu prompt; vazio = zelador/modelos/ordem-de-grandeza.md
+        'alvos': [],                       # nomes de pastas que podem ser analisadas; vazio = qualquer projeto
+        'ignorar': [],                     # pastas-hub que juntam registros de outros projetos (não são um sistema)
+        'repetir_semanas': 4,              # o mesmo projeto só volta a ser analisado depois disso
+        'max_oportunidades': 6,
+        'max_chars': 60000,                # teto da evidência mandada à IA
+        'extras': [],                      # comandos que imprimem mais evidência; {pasta} e {nome} são trocados
     },
     'painel': {
         'enderecos': ['127.0.0.1'],

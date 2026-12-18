@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2 — 2026-12-18
+
+- Nova fonte opcional da pauta, **ordem de grandeza** (`[grandeza]`): uma vez por semana, o projeto que mais pesa na pauta (só problemas, fora as pastas-hub de `ignorar` e os analisados nas últimas `repetir_semanas`) passa pelo prompt de melhoria radical (`zelador/modelos/ordem-de-grandeza.md`, troque com `prompt`). A evidência é juntada sem IA (processo do README, AGENTS/CLAUDE, FALHAS, LIMITES, itens da pauta, código × dados, commits de 30 dias, rotinas do systemd, sessões do Claude Code, `extras`), com senhas ocultadas e teto de `max_chars`. Uma chamada por semana; cada oportunidade vira um cartão para decidir (evidência, métrica atual, ganho estimado ou comprovado, custo, riscos, validação, reversão) e o relatório inteiro fica em `<dados>/grandeza/`. Falha da IA vira erro de fonte e não derruba a pauta. Esses cartões não vão ao `explicar`.
+
 ## 1.5.2 — 2026-11-30
 
 - O painel abre por "o que mudou por causa das suas decisões": cada decisão de pauta anterior com a situação de agora (resolvida, voltou, ainda aparece, recusada) e os totais. O aviso de segunda traz o resumo em uma linha.

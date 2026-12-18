@@ -18,7 +18,7 @@ def unidades(config_arq):
                                'OnCalendar=*-*-* 04:20:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n',
         'zelador-pauta.service': f'[Unit]\nDescription=zelador: pauta semanal e aviso com o link do painel\n\n'
                                  f'[Service]\nType=oneshot\n{env}ExecStart={BIN} pauta --avisar\n'
-                                 f'TimeoutStartSec=20min\nMemoryMax=1G\nNice=10\n',
+                                 f'TimeoutStartSec=40min\nMemoryMax=1G\nNice=10\n',
         'zelador-pauta.timer': '[Unit]\nDescription=zelador: pauta toda segunda às 07:45\n\n[Timer]\n'
                                'OnCalendar=Mon 07:45\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n',
         'zelador-painel.service': f'[Unit]\nDescription=zelador: painel da pauta semanal\nAfter=network-online.target\n\n'
