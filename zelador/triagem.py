@@ -156,8 +156,10 @@ def validar(cfg, pautas, data):
             'exemplos': [i['titulo'][:90] for i in erros[:5]]}
 
 
-def relatorio(cfg, itens, res, val, hoje):
-    linhas = [f'# Triagem da pauta {hoje:%d/%m/%Y} (SIMULAÇÃO: nada foi fechado nem consertado)', '',
+def relatorio(cfg, itens, res, val, hoje, fechados=()):
+    modo = ('FASE 2: o grupo "fecha sozinho" saiu da pauta; nada foi consertado' if not res.get('simulacao', True)
+            else 'SIMULAÇÃO: nada foi fechado nem consertado')
+    linhas = [f'# Triagem da pauta {hoje:%d/%m/%Y} ({modo})', '',
               'Linha de base (problemas, sem críticas, lições e melhorias grandes): '
               f"{res['linha_de_base']['abertos']} abertos, {res['linha_de_base']['repetidos']} falhas que voltam, "
               f"{res['linha_de_base']['acumulados']} vindos de semanas anteriores.", '']
@@ -166,6 +168,11 @@ def relatorio(cfg, itens, res, val, hoje):
                    f"{val['fecharia']} problema(s); {val['reapareceram']} reapareceram depois "
                    f"({100 * val['reapareceram'] // max(val['fecharia'], 1)}% de erro)." +
                    (f" Exemplos: {'; '.join(val['exemplos'])}" if val['exemplos'] else ''), '']
+    if fechados:
+        linhas += [f'## fechados sozinhos esta semana ({len(fechados)}) — reabrem sozinhos se voltarem', '']
+        linhas += [f"- [{i['fonte']}] {i['titulo'][:140]} — {i['motivo_faixa']}" for i in fechados] + ['']
+    if res.get('reabertos'):
+        linhas += [f"## reabertos porque voltaram ({len(res['reabertos'])})", ''] + [f'- {t}' for t in res['reabertos']] + ['']
     for k, nome in NOMES.items():
         grupo = [i for i in itens if i.get('faixa') == k]
         linhas += [f'## {nome} ({len(grupo)})', '']
@@ -178,16 +185,80 @@ def relatorio(cfg, itens, res, val, hoje):
     return arq
 
 
+def _fechados(cfg):
+    arq = config.dados(cfg) / 'fechados.json'
+    return arq, acompanhar.ler(arq, {})
+
+
+def _voltou(it, f, semana):
+    """Fechado sozinho que aconteceu de novo: falha que volta com ocorrência nova; outras fontes, a fonte gerou
+    o item de novo numa semana depois do fechamento."""
+    if it.get('fonte') == 'falhas que voltam':
+        return (acompanhar.ultima_ocorrencia(it) or '') > (f.get('ultima') or f['quando'])
+    # Outras fontes: a fonte gerou de novo E com evidência que não existia no fechamento (a mesma noite ou a
+    # mesma lição listada outra vez não é volta).
+    novas = set(map(str, it.get('evidencia', []))) - set(f.get('evidencia', []))
+    return not it.get('carregado') and semana > f['quando'] and bool(novas)
+
+
+def fechar(cfg, itens, hoje):
+    """Fase 2: tira da pauta o que a triagem pôs em "fecha sozinho" e reabre o que voltou.
+
+    Crítica com correção registrada NÃO fecha aqui (precisa de revisor independente). O que voltou depois de
+    fechado sozinho nunca é fechado sozinho de novo: vai para "agente investiga". Devolve (mantidos, fechados, reabertos).
+    """
+    arq, fech = _fechados(cfg)
+    semana = f'{hoje:%F}'
+    mantidos, fechados, reabertos = [], [], []
+    for it in itens:
+        f = fech.get(it['id'])
+        if f and not f.get('reaberto'):
+            if _voltou(it, f, semana):
+                f.update(reaberto=semana, vezes_reaberto=f.get('vezes_reaberto', 0) + 1)
+                it['faixa'], it['motivo_faixa'] = 'investiga', f"voltou depois de fechado sozinho em {f['quando']}: um agente investiga"
+                it['reaberto'] = f['quando']
+                reabertos.append(it)
+            else:
+                continue  # segue fechado (a fonte ainda lista, mas não aconteceu de novo)
+        elif f and f.get('reaberto') and it.get('faixa') == 'fecha':
+            it['faixa'], it['motivo_faixa'] = 'investiga', f"já voltou uma vez depois de fechado ({f['reaberto']}): não fecha sozinho de novo"
+        if it.get('faixa') == 'fecha' and not it.get('conferir') and not it.get('reaberto') and \
+                not (fech.get(it['id']) or {}).get('reaberto'):
+            fech[it['id']] = {'quando': semana, 'motivo': it['motivo_faixa'], 'fonte': it['fonte'],
+                              'titulo': it['titulo'][:200], 'ultima': acompanhar.ultima_ocorrencia(it),
+                              'evidencia': [str(e) for e in it.get('evidencia', [])][:30]}
+            fechados.append(it)
+            continue
+        mantidos.append(it)
+    arq.write_text(json.dumps(fech, ensure_ascii=False, indent=1))
+    return mantidos, fechados, reabertos
+
+
 def aplicar(cfg, itens, hoje):
-    """Chamado pela pauta. Devolve (resumo, linha para o aviso)."""
+    """Chamado pela pauta (antes do explicar, para não gastar IA com o que fecha). Devolve (resumo, linha do aviso)."""
     res = triar(cfg, itens, hoje)
+    fechados, reabertos = [], []
+    if cfg['triagem']['fechar']:
+        mantidos, fechados, reabertos = fechar(cfg, itens, hoje)
+        itens[:] = mantidos  # a pauta segue só com o que ficou
+        res['contagem'] = {k: sum(1 for i in mantidos if i.get('faixa') == k) for k in NOMES}
+        res['simulacao'] = False
+    res['fechados'] = [f"{i['titulo'][:90]} — {i['motivo_faixa']}" for i in fechados]
+    res['reabertos'] = [i['titulo'][:90] for i in reabertos]
     # Prova com o histórico: a pauta de N semanas atrás, conferida nas seguintes.
     ant = sorted(p.get('semana', '') for p in acompanhar.pautas(cfg) if p.get('semana', '') < f'{hoje:%F}')
     n = cfg['triagem']['validar_semanas_atras']
     val = validar(cfg, acompanhar.pautas(cfg), ant[-n]) if n and len(ant) >= n else None
     res['validacao'] = val
-    res['arquivo'] = str(relatorio(cfg, itens, res, val, hoje))
+    res['arquivo'] = str(relatorio(cfg, itens, res, val, hoje, fechados))
     c = res['contagem']
+    if cfg['triagem']['fechar']:
+        linha = (f"• Triagem: {len(fechados)} fechado(s) sozinho(s) esta semana" +
+                 (f", {len(reabertos)} reaberto(s) porque voltaram" if reabertos else '') +
+                 f"; ficaram {c['conserta']} para um agente consertar, {c['investiga']} para investigar, "
+                 f"{c['voce']} só você, {c['fecha']} aguardando revisor (críticas com correção), "
+                 f"{c['sem regra']} sem regra. Detalhe: {res['arquivo']}")
+        return res, linha
     linha = (f"• Triagem (só simulação, nada mudou): {c['fecha']} fecharia sozinho, {c['conserta']} um agente "
              f"consertaria, {c['investiga']} investigaria, {c['voce']} só você, {c['sem regra']} sem regra" +
              (f"; no teste com a pauta de {val['pauta']}, {val['reapareceram']} de {val['fecharia']} fechados voltaram"

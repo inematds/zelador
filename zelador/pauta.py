@@ -581,6 +581,12 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
         visiveis.append(it)
     ordem = {'alta': 0, 'média': 1, 'baixa': 2}
     visiveis.sort(key=lambda x: (ordem[x['gravidade']], -x.get('semanas_pendente', 0), -x.get('vezes', 0)))
+    linha_triagem, res_triagem = '', None
+    if cfg['triagem']['ligada']:
+        try:  # fase 1 só anota faixa e motivo; com triagem.fechar, o grupo "fecha sozinho" sai. Nunca derruba a pauta.
+            res_triagem, linha_triagem = triagem.aplicar(cfg, visiveis, hoje)
+        except Exception as e:
+            erros.append(f'triagem: {e}')
     if not sem_ia:
         erro = explicar(cfg, visiveis, hoje)
         if erro:
@@ -598,12 +604,6 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     except Exception as e:
         feitos = []
         erros.append(f'criados: {e}')
-    linha_triagem, res_triagem = '', None
-    if cfg['triagem']['ligada']:
-        try:  # simulação: só anota faixa e motivo; nunca derruba a pauta
-            res_triagem, linha_triagem = triagem.aplicar(cfg, visiveis, hoje)
-        except Exception as e:
-            erros.append(f'triagem: {e}')
     pauta = {'semana': semana, 'gerada': dt.datetime.now().isoformat(timespec='minutes'),
              'erros_fontes': erros, 'itens': visiveis, 'resumo': resumo(cfg, visiveis, hoje, sem_ia),
              'retentativas': tabela_ret, 'criados': feitos, 'triagem': res_triagem}

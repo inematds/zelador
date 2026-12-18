@@ -107,5 +107,45 @@ class NaPauta(unittest.TestCase):
         self.assertIn('Triagem (só simulação, nada mudou)', avisos[0])
 
 
+    def test_fase2_fecha_reabre_e_nao_fecha_de_novo(self):
+        self.cfg['triagem'].update(ligada=True, fechar=True)
+        itens = [it('madrugadas', 'rotina z falhou', noites=1, vezes=1, evidencia=['20/12: erro']),
+                 it('críticas', 'video feio', conferir=True, correcao='refeito'),
+                 it('lições', 'use teto', licao=True),
+                 it('limites', 'porta ocupada')]
+        res, linha = triagem.aplicar(self.cfg, itens, HOJE)
+        self.assertEqual({i['titulo'] for i in itens}, {'video feio', 'porta ocupada'})  # crítica espera revisor
+        self.assertEqual(len(res['fechados']), 2)
+        self.assertIn('2 fechado(s) sozinho(s)', linha)
+        # semana seguinte: a mesma noite listada de novo não reabre; a lição igual também não
+        prox = HOJE + dt.timedelta(days=7)
+        itens2 = [it('madrugadas', 'rotina z falhou', noites=1, vezes=1, evidencia=['20/12: erro']),
+                  it('lições', 'use teto', licao=True)]
+        triagem.aplicar(self.cfg, itens2, prox)
+        self.assertEqual(itens2, [])
+        # depois: aconteceu de novo (noite nova) → reabre em "investiga" e não fecha sozinho outra vez
+        itens3 = [it('madrugadas', 'rotina z falhou', noites=1, vezes=1, evidencia=['03/01: erro'])]
+        res3, _ = triagem.aplicar(self.cfg, itens3, prox + dt.timedelta(days=7))
+        self.assertEqual(res3['reabertos'], ['rotina z falhou'])
+        self.assertEqual(itens3[0]['faixa'], 'investiga')
+        itens4 = [it('madrugadas', 'rotina z falhou', noites=1, vezes=1, evidencia=['10/01: erro'])]
+        triagem.aplicar(self.cfg, itens4, prox + dt.timedelta(days=14))
+        self.assertEqual(itens4[0]['faixa'], 'investiga')
+
+    def test_fase2_falha_que_volta_reabre_so_com_ocorrencia_nova(self):
+        self.cfg['triagem'].update(ligada=True, fechar=True)
+        velho = [{'data': '2026-11-20', 'segurou': True}]
+        itens = [it('falhas que voltam', 'erro antigo', vezes=5, consertos=velho)]
+        triagem.aplicar(self.cfg, itens, HOJE)
+        self.assertEqual(itens, [])
+        igual = [it('falhas que voltam', 'erro antigo', vezes=5, consertos=velho)]
+        triagem.aplicar(self.cfg, igual, HOJE + dt.timedelta(days=7))
+        self.assertEqual(igual, [])
+        novo = [it('falhas que voltam', 'erro antigo', vezes=6, consertos=velho + [{'data': '2026-12-25', 'segurou': False}])]
+        triagem.aplicar(self.cfg, novo, HOJE + dt.timedelta(days=14))
+        self.assertEqual(len(novo), 1)
+        self.assertEqual(novo[0]['faixa'], 'investiga')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2 — 2026-12-18
+
+- **Fase 2 da triagem** (`triagem.fechar`): o grupo "fecha sozinho" sai da pauta e fica em `<dados>/fechados.json`, com o motivo. Reabre sozinho se acontecer de novo (falha que volta: ocorrência nova; outras fontes: a fonte gera de novo com evidência que não existia no fechamento). O que voltou depois de fechado vai para "agente investiga" e nunca fecha sozinho outra vez. Crítica com correção registrada não fecha aqui: espera um revisor independente. A triagem roda antes do `explicar`, para não gastar IA com o que fecha. O aviso diz quantos fecharam e quantos reabriram; o relatório lista os dois.
+
 ## 1.7.2 — 2026-12-18
 
 - Nova **triagem** da pauta (`[triagem]`, fase 1 = simulação): cada item ganha faixa e motivo — fecha sozinho, agente conserta, agente investiga, só você, sem regra — por regras sobre os campos das fontes, sem IA. Fechar exige prova: falha que volta só com o último conserto que segurou e N dias sem ocorrência nova; madrugada que sumiu há N dias ou foi de uma noite só (falta de memória nunca fecha assim); crítica com correção só depois de um revisor independente. Conta, login, cota e pagamento sobem para a pessoa. O relatório (`<dados>/triagem/<data>.md`) traz a linha de base (abertos, falhas que voltam, acumulados) e a prova com o histórico: a triagem da pauta de N semanas atrás e quantos dos que ela fecharia voltaram. O aviso de segunda ganha a linha com as contagens. Nada é fechado nem consertado nesta fase; ids, contagens e histórico não mudam. O painel mostra a faixa de cada cartão.

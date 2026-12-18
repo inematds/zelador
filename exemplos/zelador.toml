@@ -57,6 +57,7 @@ extras = []                        # comandos que imprimem mais evidência; {pas
 
 [triagem]                          # faixas da pauta (fase 1 = só simulação: anota e relata, não muda nada)
 ligada = false
+fechar = false                     # fase 2: o grupo "fecha sozinho" sai da pauta e reabre se acontecer de novo
 fecha_dias_sem_voltar = 21         # falha que volta só fecha se o último conserto segurou e sumiu há N dias
 madrugada_dias_fora = 7            # aviso da madrugada que não aparece há N dias fecha
 validar_semanas_atras = 3          # prova: triagem da pauta de N semanas atrás conferida nas seguintes

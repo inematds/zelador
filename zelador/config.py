@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.7.2'
+VERSAO = '1.8.2'
 
 PADRAO = {
     'geral': {
@@ -73,6 +73,7 @@ PADRAO = {
     },
     'triagem': {                           # faixas da pauta: fecha sozinho / agente conserta / investiga / só você
         'ligada': False,                   # fase 1 = só simulação: anota a faixa, grava o relatório, não muda nada
+        'fechar': False,                   # fase 2: o grupo "fecha sozinho" sai da pauta e reabre se voltar
         'fecha_dias_sem_voltar': 21,       # falha que volta só fecha se o último conserto segurou e sumiu há N dias
         'madrugada_dias_fora': 7,          # aviso da madrugada que não aparece há N dias fecha
         'validar_semanas_atras': 3,        # prova com o histórico: triagem da pauta de N semanas atrás x as seguintes
