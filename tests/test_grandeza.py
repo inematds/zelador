@@ -120,6 +120,10 @@ class Grandeza(unittest.TestCase):
         self.assertEqual(len(g), 2)
         self.assertEqual(g[0]['explicacao']['causa'], 'Tipo: IA trocada por regra fixa')
         self.assertEqual(self.chamadas(), 1)
+        from zelador import acompanhar, painel
+        evo = acompanhar.evolucao(self.cfg, acompanhar.carregar_historico(self.cfg))
+        self.assertEqual(evo[-1]['novos'], 1)  # só o limite; as oportunidades ficam fora do gráfico
+        self.assertIn('efeito', painel.dados_do_painel(self.cfg))
 
 
 if __name__ == '__main__':

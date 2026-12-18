@@ -604,12 +604,13 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     saida = config.dados(cfg, 'pautas') / f'{semana}.json'
     saida.write_text(json.dumps(pauta, ensure_ascii=False, indent=1))
     acompanhar.salvar_historico(cfg, hist)
-    problemas = [i for i in visiveis if acompanhar.tipo(i) == 'problema']
+    problemas = [i for i in visiveis if acompanhar.tipo(i) == 'problema' and i['fonte'] not in acompanhar.SO_PROPOSTA]
+    n_gr = sum(1 for i in visiveis if i['fonte'] == grandeza.FONTE)
     alta = sum(i['gravidade'] == 'alta' for i in problemas)
     pend = sum(1 for i in problemas if i.get('carregado'))
     n_crit = sum(1 for i in visiveis if acompanhar.tipo(i) == 'critica')
     n_lic = sum(1 for i in visiveis if acompanhar.tipo(i) == 'licao')
-    res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'acumulados': pend, 'criticas': n_crit,
+    res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'grandeza': n_gr, 'acumulados': pend, 'criticas': n_crit,
            'licoes': n_lic, 'erros': erros}
     if avisar_link:
         from . import painel  # import local: o painel lê a pauta que acabou de ser gravada
@@ -617,6 +618,7 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
         extra = ''.join([f'\n• {efeito}' if efeito else '',
                          f'\n• {n_crit} crítica(s) sua(s) para conferir se foram corrigidas' if n_crit else '',
                          f'\n• {n_lic} lição(ões) nova(s)' if n_lic else '',
+                         f'\n• {n_gr} oportunidade(s) da análise de ordem de grandeza' if n_gr else '',
                          f"\n• {sum(len(g['itens']) for g in feitos)} coisa(s) criada(s) na semana" if feitos else ''])
         res['aviso'] = avisar.avisar(cfg, f'🟥 Pauta da semana {hoje:%d/%m}: {len(problemas)} proposta(s), {alta} de '
                                           f'prioridade alta' + (f', {pend} acumulada(s) sem decisão' if pend else '') +

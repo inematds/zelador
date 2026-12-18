@@ -20,6 +20,7 @@ from pathlib import Path
 from . import acompanhar, config, controle
 
 FONTE = 'ordem de grandeza'
+assert FONTE in acompanhar.SO_PROPOSTA
 PROMPT_PADRAO = Path(__file__).parent / 'modelos' / 'ordem-de-grandeza.md'
 CATEGORIAS = {1: 'etapa que pode sumir', 2: 'processamento redundante', 3: 'paralelismo e cache',
               4: 'IA trocada por regra fixa', 5: 'algoritmo ou arquitetura alternativa', 6: 'técnica de outro setor',

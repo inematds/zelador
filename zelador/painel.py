@@ -105,7 +105,8 @@ def dados_do_painel(cfg):
                       'quando': (d.get('quando') or '')[:10], 'nota': d.get('nota', ''), 'enviado': d.get('enviado'),
                       'situacao': sit.get(iid, 'resolvida')}
                      for iid, d in dec.items()
-                     if d.get('decisao') and d.get('semana', '') < pauta.get('semana', '')),
+                     if d.get('decisao') and d.get('semana', '') < pauta.get('semana', '')
+                     and d.get('fonte') not in acompanhar.SO_PROPOSTA),
                     key=lambda e: e['quando'], reverse=True)
     return {'pauta': pauta, 'decisoes': dec, 'fora': fora, 'evolucao': acompanhar.evolucao(cfg, hist),
             'ciencia': ler(config.dados(cfg) / 'ciencia.json', {}).get(pauta['semana']),

@@ -52,6 +52,11 @@ def carregar_historico(cfg):
     return h
 
 
+# Fontes de oportunidade (ideias de melhoria), não de problema: ficam fora do gráfico de evolução e do
+# "o que mudou por causa das suas decisões", porque sair da fonte não quer dizer que algo foi consertado.
+SO_PROPOSTA = {'ordem de grandeza'}
+
+
 def tipo(it):
     """problema (entra nas contas e no gráfico), critica (a pessoa conferir) ou licao (virar regra)."""
     return 'licao' if it.get('licao') else 'critica' if it.get('conferir') else 'problema'
@@ -146,10 +151,12 @@ def evolucao(cfg, h):
     dec = ler(config.dados(cfg) / 'decisoes.json', {})
     # "Esperando decisão" sai da própria pauta daquela data (com os carregados), para bater com o painel.
     # Crítica e lição não são problemas do sistema: ficam fora da evolução.
-    na_pauta = {p.get('semana'): {i['id'] for i in p.get('itens', []) if tipo(i) == 'problema'} for p in pautas(cfg)}
+    na_pauta = {p.get('semana'): {i['id'] for i in p.get('itens', []) if tipo(i) == 'problema'
+                                  and i.get('fonte') not in SO_PROPOSTA} for p in pautas(cfg)}
     out, vistos, antes = [], set(), set()
     for s in datas:
-        agora = {i for i, e in h.items() if s in e.get('semanas', []) and e.get('tipo', 'problema') == 'problema'}
+        agora = {i for i, e in h.items() if s in e.get('semanas', []) and e.get('tipo', 'problema') == 'problema'
+                 and e.get('fonte') not in SO_PROPOSTA}
         novos = agora - vistos
         voltaram = (agora - antes) & vistos
         resolvidos = antes - agora
