@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.6.2'
+VERSAO = '1.7.2'
 
 PADRAO = {
     'geral': {
@@ -70,6 +70,12 @@ PADRAO = {
         'max_oportunidades': 6,
         'max_chars': 60000,                # teto da evidência mandada à IA
         'extras': [],                      # comandos que imprimem mais evidência; {pasta} e {nome} são trocados
+    },
+    'triagem': {                           # faixas da pauta: fecha sozinho / agente conserta / investiga / só você
+        'ligada': False,                   # fase 1 = só simulação: anota a faixa, grava o relatório, não muda nada
+        'fecha_dias_sem_voltar': 21,       # falha que volta só fecha se o último conserto segurou e sumiu há N dias
+        'madrugada_dias_fora': 7,          # aviso da madrugada que não aparece há N dias fecha
+        'validar_semanas_atras': 3,        # prova com o histórico: triagem da pauta de N semanas atrás x as seguintes
     },
     'painel': {
         'enderecos': ['127.0.0.1'],

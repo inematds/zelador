@@ -131,6 +131,7 @@ const agoraLocal = () => { const d = new Date(); return new Date(d - d.getTimezo
 const MAX_MADRUGADA = 10;
 let verTodasMadrugadas = false;
 const ABAS = [['todas','Problemas desta pauta'],['pendentes','Pendentes'],['aprovadas','Aprovadas'],['voltaram','Voltaram'],['resolvidas','Resolvidas'],['recusadas','Recusadas'],['criticas','Suas críticas'],['licoes','Lições novas']];
+const FAIXA = {'fecha': 'fecha sozinho', 'conserta': 'agente conserta', 'investiga': 'agente investiga', 'voce': 'só você', 'sem regra': 'sem regra'};
 const tipo = i => i.tipo || (i.licao ? 'licao' : i.conferir ? 'critica' : 'problema');
 const problemas = () => P.itens.filter(i => tipo(i) === 'problema');
 const SIT = {pendente:'pendente', adiada:'adiada', aprovada:'aprovada', voltou:'voltou', resolvida:'resolvida', recusada:'recusada'};
@@ -338,6 +339,7 @@ function lista(){
       <div class="topo"><span class="pill ${g}">${esc(i.gravidade)}</span><span class="pill">${esc(i.fonte)}</span>
         <span class="pill st-${esc(i.situacao)}">${esc(SIT[i.situacao] || '')}</span>
         ${extra ? `<span class="pill">${esc(extra)}</span>` : ''}
+        ${i.faixa ? `<span class="pill" title="${esc(i.motivo_faixa || '')}">triagem: ${esc(FAIXA[i.faixa] || i.faixa)}</span>` : ''}
         ${i.semanas_pendente > 1 ? `<span class="pill st-pendente">há ${i.semanas_pendente} semanas sem decisão</span>` : ''}
         ${i.carregado ? `<span class="pill">fora da fonte desde ${esc(i.fora_da_fonte_desde)}</span>` : ''}
         ${i.ja_aprovado ? `<span class="pill">aprovado em ${esc(i.ja_aprovado)}</span>` : ''}

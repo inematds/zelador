@@ -55,6 +55,12 @@ max_oportunidades = 6
 max_chars = 60000                  # teto da evidência mandada à IA
 extras = []                        # comandos que imprimem mais evidência; {pasta} e {nome} são trocados
 
+[triagem]                          # faixas da pauta (fase 1 = só simulação: anota e relata, não muda nada)
+ligada = false
+fecha_dias_sem_voltar = 21         # falha que volta só fecha se o último conserto segurou e sumiu há N dias
+madrugada_dias_fora = 7            # aviso da madrugada que não aparece há N dias fecha
+validar_semanas_atras = 3          # prova: triagem da pauta de N semanas atrás conferida nas seguintes
+
 [painel]
 enderecos = ["127.0.0.1"]          # só a sua máquina; acrescente o IP da VPN (Tailscale) para o celular
 porta = 8810

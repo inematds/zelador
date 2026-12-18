@@ -1,0 +1,111 @@
+"""Triagem em faixas (fase 1, simulação): regras por fonte, prova com o histórico, nada muda na pauta."""
+import datetime as dt
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from zelador import acompanhar, config, pauta, triagem
+
+HOJE = dt.date(2026, 12, 21)
+T = {'fecha_dias_sem_voltar': 21, 'madrugada_dias_fora': 7, '_grupos': [{'nome': 'loja-grupo'}], '_relatorios': []}
+
+
+def it(fonte, titulo='x', **k):
+    return pauta.item(fonte, titulo, 'proposta', k.pop('evidencia', ['ev']), k.pop('gravidade', 'média'), **k)
+
+
+class Regras(unittest.TestCase):
+    def faixa(self, i):
+        return triagem.classificar(i, HOJE, T)[0]
+
+    def test_decisoes_vao_para_voce(self):
+        self.assertEqual(self.faixa(it('ordem de grandeza')), 'voce')
+        self.assertEqual(self.faixa(it('pendências paradas')), 'voce')
+        self.assertEqual(self.faixa(it('limites', 'HeyGen deslogou no estúdio')), 'voce')
+        self.assertEqual(self.faixa(it('limites', 'porta ocupada')), 'investiga')
+
+    def test_proposta_generica_nao_vira_login(self):
+        i = it('retentativas', 'heygen: tentar de novo salvou 9 de 153')
+        i['proposta'] = 'tratar a causa (login, arquivo faltando, limite)'
+        self.assertEqual(self.faixa(i), 'conserta')
+
+    def test_falha_que_volta_so_fecha_com_prova(self):
+        segurou = [{'data': '2026-11-20', 'segurou': True}]
+        self.assertEqual(self.faixa(it('falhas que voltam', vezes=5, consertos=segurou)), 'fecha')
+        recente = [{'data': '2026-12-19', 'segurou': True}]
+        self.assertEqual(self.faixa(it('falhas que voltam', vezes=5, consertos=recente)), 'conserta')
+        nao = [{'data': '2026-11-20', 'segurou': False}]
+        self.assertEqual(self.faixa(it('falhas que voltam', vezes=71, consertos=nao)), 'conserta')
+        self.assertEqual(self.faixa(it('falhas que voltam', vezes=2, consertos=nao)), 'investiga')
+
+    def test_madrugadas(self):
+        self.assertEqual(self.faixa(it('madrugadas', noites=1, vezes=1)), 'fecha')
+        self.assertEqual(self.faixa(it('madrugadas', noites=7, vezes=7)), 'investiga')
+        self.assertEqual(self.faixa(it('madrugadas', 'memória da máquina: 2 aviso(s)', noites=1, vezes=1,
+                                       carregado=True, fora_da_fonte_desde='2026-12-01')), 'investiga')
+        self.assertEqual(self.faixa(it('madrugadas', noites=3, vezes=3, carregado=True,
+                                       fora_da_fonte_desde='2026-12-10')), 'fecha')
+
+    def test_criticas_licoes_grupos(self):
+        self.assertEqual(self.faixa(it('críticas', conferir=True, correcao='pendente')), 'conserta')
+        f, m = triagem.classificar(it('críticas', conferir=True, correcao='refeito'), HOJE, T)
+        self.assertEqual(f, 'fecha')
+        self.assertIn('revisor independente', m)
+        self.assertEqual(self.faixa(it('lições', licao=True)), 'fecha')
+        self.assertEqual(self.faixa(it('loja-grupo')), 'investiga')
+        self.assertEqual(self.faixa(it('fonte-nova')), 'sem regra')
+
+
+class NaPauta(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        (self.home / 'projetos/loja').mkdir(parents=True)
+        self.env = mock.patch.dict(os.environ, {'HOME': str(self.home),
+                                                'ZELADOR_CONFIG': str(self.home / 'nao-existe.toml')})
+        self.env.start()
+        self.cfg = config.carregar()
+        self.cfg['geral']['raizes'] = [str(self.home / 'projetos')]
+        self.cfg['geral']['dados'] = str(self.home / 'dados')
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def grava(self, semana, itens):
+        (config.dados(self.cfg, 'pautas') / f'{semana}.json').write_text(json.dumps({'semana': semana, 'itens': itens}))
+
+    def test_prova_com_historico(self):
+        um = it('madrugadas', 'rotina x falhou', noites=1, vezes=1)
+        outro = it('madrugadas', 'rotina y falhou', noites=1, vezes=1)
+        hist = it('falhas que voltam', 'erro antigo', vezes=5, consertos=[{'data': '2026-11-01', 'segurou': True}])
+        self.grava('2026-11-30', [um, outro, hist])
+        hist2 = dict(hist, consertos=[{'data': '2026-11-01', 'segurou': True}])  # reaparece sem ocorrência nova
+        self.grava('2026-12-07', [outro, hist2])
+        v = triagem.validar(self.cfg, acompanhar.pautas(self.cfg), '2026-11-30')
+        self.assertEqual((v['fecharia'], v['reapareceram']), (3, 1))
+        self.assertEqual(v['exemplos'], ['rotina y falhou'])
+
+    def test_desligada_nao_anota_e_ligada_so_anota(self):
+        (self.home / 'projetos/loja/LIMITES.md').write_text('| 2026-12-01 | porta ocupada | x | y | z | aberto |\n')
+        with mock.patch('zelador.avisar.avisar', return_value='ok'):
+            r = pauta.gerar(self.cfg, hoje=HOJE, sem_ia=True)
+        p = json.loads(Path(r['pauta']).read_text())
+        self.assertNotIn('faixa', p['itens'][0])
+        self.cfg['triagem']['ligada'] = True
+        avisos = []
+        with mock.patch('zelador.avisar.avisar', side_effect=lambda c, t: avisos.append(t) or 'ok'):
+            r2 = pauta.gerar(self.cfg, avisar_link=True, hoje=HOJE, sem_ia=True)
+        p2 = json.loads(Path(r2['pauta']).read_text())
+        self.assertEqual([i['id'] for i in p2['itens']], [i['id'] for i in p['itens']])  # nada muda além da anotação
+        self.assertEqual(r2['itens'], r['itens'])
+        self.assertEqual(p2['itens'][0]['faixa'], 'investiga')
+        self.assertTrue(Path(p2['triagem']['arquivo']).is_file())
+        self.assertIn('Triagem (só simulação, nada mudou)', avisos[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -18,7 +18,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import acompanhar, avisar, config, controle, grandeza, noite, recorrencia
+from . import acompanhar, avisar, config, controle, grandeza, noite, recorrencia, triagem
 
 FONTE_SIMPLES = {
     'madrugadas': 'Uma rotina automática falhou de madrugada ou faltou memória. A proposta é abrir o log, achar a '
@@ -598,9 +598,15 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     except Exception as e:
         feitos = []
         erros.append(f'criados: {e}')
+    linha_triagem, res_triagem = '', None
+    if cfg['triagem']['ligada']:
+        try:  # simulação: só anota faixa e motivo; nunca derruba a pauta
+            res_triagem, linha_triagem = triagem.aplicar(cfg, visiveis, hoje)
+        except Exception as e:
+            erros.append(f'triagem: {e}')
     pauta = {'semana': semana, 'gerada': dt.datetime.now().isoformat(timespec='minutes'),
              'erros_fontes': erros, 'itens': visiveis, 'resumo': resumo(cfg, visiveis, hoje, sem_ia),
-             'retentativas': tabela_ret, 'criados': feitos}
+             'retentativas': tabela_ret, 'criados': feitos, 'triagem': res_triagem}
     saida = config.dados(cfg, 'pautas') / f'{semana}.json'
     saida.write_text(json.dumps(pauta, ensure_ascii=False, indent=1))
     acompanhar.salvar_historico(cfg, hist)
@@ -611,7 +617,7 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     n_crit = sum(1 for i in visiveis if acompanhar.tipo(i) == 'critica')
     n_lic = sum(1 for i in visiveis if acompanhar.tipo(i) == 'licao')
     res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'grandeza': n_gr, 'acumulados': pend, 'criticas': n_crit,
-           'licoes': n_lic, 'erros': erros}
+           'licoes': n_lic, 'erros': erros, 'triagem': (res_triagem or {}).get('contagem')}
     if avisar_link:
         from . import painel  # import local: o painel lê a pauta que acabou de ser gravada
         efeito = painel.resumo_efeito(painel.dados_do_painel(cfg)['efeito'])
@@ -619,6 +625,7 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
                          f'\n• {n_crit} crítica(s) sua(s) para conferir se foram corrigidas' if n_crit else '',
                          f'\n• {n_lic} lição(ões) nova(s)' if n_lic else '',
                          f'\n• {n_gr} oportunidade(s) da análise de ordem de grandeza' if n_gr else '',
+                         f'\n{linha_triagem}' if linha_triagem else '',
                          f"\n• {sum(len(g['itens']) for g in feitos)} coisa(s) criada(s) na semana" if feitos else ''])
         res['aviso'] = avisar.avisar(cfg, f'🟥 Pauta da semana {hoje:%d/%m}: {len(problemas)} proposta(s), {alta} de '
                                           f'prioridade alta' + (f', {pend} acumulada(s) sem decisão' if pend else '') +
