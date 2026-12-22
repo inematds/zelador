@@ -96,6 +96,7 @@ PADRAO = {
         'max_por_semana': 12,              # chamadas do agente por semana (segunda a domingo)
         'max_tentativas': 2,               # depois disso o item sobe para você
         'max_linhas': 300,                 # teto do diff (linhas mudadas)
+        'avisar': 'sempre',                # 'sempre' = fim de cada rodada; 'precisa' = só quando algo depende de você
         'timeout': 1500,
         'timeout_revisor': 600,
         'timeout_testes': 600,

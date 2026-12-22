@@ -17,12 +17,18 @@ import json, os, sys
 pedido = sys.stdin.read()
 modo = os.environ.get('MODO_AGENTE', 'conserta')
 open(os.environ['LOG_AGENTE'], 'a').write(os.getcwd() + '\n')
+open(os.environ['LOG_AGENTE'] + '.pedido', 'w').write(pedido)
 if modo == 'conserta':
+    os.makedirs('__pycache__', exist_ok=True); open('__pycache__/sobra.pyc', 'w').write('x')  # o agente rodou os testes
     open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
     res = {'feito': True, 'resumo': 'soma corrigida'}
 elif modo == 'quebra':
     open('app.py', 'w').write('def soma(a, b):\n    return a - b\n')
     res = {'feito': True, 'resumo': 'mexi'}
+elif modo == 'completa':  # parte do que achou na cópia: só serve se a mudança anterior já estiver lá
+    antes = open('app.py').read()
+    open('app.py', 'w').write(antes + '\n\ndef dobro(a):\n    return soma(a, a)\n')
+    res = {'feito': True, 'resumo': 'completei' if 'a + b' in antes else 'recomecei'}
 elif modo == 'segredo':
     open('.env', 'w').write('X=1\n')
     res = {'feito': True, 'resumo': 'env'}
@@ -102,6 +108,7 @@ class Conserto(unittest.TestCase):
         self.assertIn('return a + b', (self.proj / 'app.py').read_text())
         self.assertEqual((self.proj / 'rascunho.txt').read_text(), 'sujo, não commitado\n')
         self.assertIn('conserto automático', git(self.proj, 'log', '-1', '--format=%s'))
+        self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['app.py'])  # sem .pyc dos testes
         self.assertNotIn('zelador/', git(self.proj, 'branch'))  # ramo apagado depois do avanço
         self.assertEqual(git(self.proj, 'worktree', 'list').count('\n'), 1)
         self.assertFalse((self.proj / 'ZELADOR-RESULTADO.json').exists())
@@ -128,8 +135,9 @@ class Conserto(unittest.TestCase):
         self.assertEqual(itens[0]['faixa'], 'voce')
 
     def test_travas_de_arquivo(self):
-        self.assertIn('proibido', self.rodar('segredo')['feito'][0]['motivo'])
         self.assertIn('apagou', self.rodar('apaga')['feito'][0]['motivo'])
+        self.assertIn('proibido', self.rodar('segredo')['feito'][0]['motivo'])
+        self.assertIn('não pode mexer', self.estado()[self.item['id']]['subiu']['motivo'])
         self.assertFalse((self.proj / '.env').exists())
         self.assertTrue((self.proj / 'app.py').exists())
 
@@ -137,6 +145,90 @@ class Conserto(unittest.TestCase):
         r = self.rodar('conserta', revisor='nao')
         self.assertIn('revisor independente reprovou', r['feito'][0]['motivo'])
         self.assertIn('a * b', (self.proj / 'app.py').read_text())
+
+    def pauta(self, *itens):
+        (config.dados(self.cfg, 'pautas') / f'{HOJE:%F}.json').write_text(json.dumps({'semana': f'{HOJE:%F}', 'itens': itens}))
+
+    def outro(self, titulo, evidencia, **k):
+        i = pauta.item('falhas que voltam', titulo, k.pop('proposta', 'corrigir'), evidencia, k.pop('gravidade', 'média'),
+                       projetos=['loja'], vezes=5, consertos=[{'data': '2026-12-20', 'segurou': False}])
+        i.update(faixa='conserta', **k)
+        return i
+
+    def test_segunda_tentativa_parte_da_mudanca_reprovada(self):
+        r = self.rodar('conserta', revisor='nao')
+        self.assertTrue(Path(r['feito'][0]['patch']).is_file())
+        self.assertIn('a * b', (self.proj / 'app.py').read_text())      # o projeto segue intacto
+        r = self.rodar('completa')
+        self.assertEqual((r['feito'][0]['resultado'], r['feito'][0]['resumo']), ('consertado', 'completei'))
+        self.assertIn('return a + b\n\n\ndef dobro', (self.proj / 'app.py').read_text())
+        pedido = (self.home / 'agente.log.pedido').read_text()
+        self.assertIn('JÁ ESTÁ com a mudança daquela tentativa (app.py)', pedido)
+        self.assertIn('revisor independente reprovou', pedido)
+
+    def test_mudanca_que_nao_encaixa_mais_vira_referencia(self):
+        self.rodar('conserta', revisor='nao')
+        (self.proj / 'app.py').write_text('def soma(a, b, c=0):\n    return a * b * 1\n')
+        git(self.proj, 'commit', '-qam', 'o projeto andou')
+        r = self.rodar('conserta')
+        self.assertEqual(r['feito'][0]['resultado'], 'consertado', r)
+        pedido = (self.home / 'agente.log.pedido').read_text()
+        self.assertIn('não encaixa mais sozinha', pedido)
+        self.assertIn('+    return a + b', pedido)
+
+    def test_mesma_causa_vai_numa_tentativa_so(self):
+        a = self.outro('caixa.py soma errada no caixa da loja', ['2026-12-20 · loja/FALHAS.md:3 — caixa.py soma errada no caixa'])
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['2026-12-18 · loja/FALHAS.md:9 — soma errada'])
+        c = self.outro('etiqueta sem preço na vitrine', ['2026-12-18 · loja/FALHAS.md:12 — vitrine.py sem preço'])
+        self.pauta(a, b, c)
+        self.assertIn('(+1 com a mesma causa)', ' '.join(conserto.rodar(self.cfg, simular=True, hoje=HOJE)['proximos']))
+        self.cfg['conserto']['max_por_rodada'] = 1
+        r = self.rodar('conserta')
+        self.assertEqual(len(r['feito']), 1)
+        self.assertEqual(r['feito'][0]['junto'], [b['titulo']])
+        self.assertIn(b['titulo'], (self.home / 'agente.log.pedido').read_text())
+        e = self.estado()
+        self.assertEqual(e[b['id']]['consertado']['commit'], e[a['id']]['consertado']['commit'])
+        self.assertNotIn(c['id'], e)
+        itens = [dict(a), dict(b), dict(c)]
+        conserto.ajustar_triagem(self.cfg, itens)
+        self.assertEqual([i['faixa'] for i in itens], ['fecha', 'fecha', 'conserta'])
+
+    def test_causa_que_ja_subiu_nao_e_tentada_com_outro_nome(self):
+        a = self.outro('caixa.py soma errada no caixa da loja', ['caixa.py soma errada no caixa'])
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['soma errada no caixa'])
+        self.pauta(a, b)
+        self.cfg['conserto']['max_por_rodada'] = 1
+        self.rodar('dono')
+        self.assertEqual(self.rodar('conserta')['feito'], [])
+
+    def test_conserto_so_em_arquivo_proibido_nem_chama_o_agente(self):
+        i = self.outro('python no lugar de python3', ['x'], explicacao={'conserto': 'ajustar a regra em ganchos-loja.json'})
+        self.pauta(i)
+        r = self.rodar('conserta')
+        self.assertEqual(r['feito'][0]['resultado'], 'pulado')
+        self.assertFalse((self.home / 'agente.log').exists())
+        self.assertIn('ganchos-loja.json', self.estado()[i['id']]['subiu']['motivo'])
+        # citando também um arquivo permitido, o agente tenta
+        j = self.outro('python no lugar de python3', ['x'], explicacao={'conserto': 'ganchos-loja.json e baixar.py'})
+        self.assertIsNone(conserto._so_em_proibido(j, self.cfg['conserto']))
+
+    def test_ordem_quase_pronto_depois_o_que_mais_se_repete(self):
+        velho = self.outro('relatorio.py sem total', ['2026-11-01 · x', '2026-11-02 · x'], gravidade='alta')
+        repete = self.outro('estoque.py negativo', ['2026-12-19 · x', '2026-12-20 · x'])
+        quase = self.outro('frete.py zerado', ['2026-11-03 · x'], gravidade='baixa')
+        patch = self.home / 'q.patch'; patch.write_text('x')
+        estado = {quase['id']: {'tentativas': [{'resultado': 'falhou', 'motivo': 'm', 'patch': str(patch)}]}}
+        ordem = conserto.candidatos(self.cfg, {'itens': [velho, repete, quase]}, estado, HOJE)
+        self.assertEqual([i['id'] for i in ordem], [quase['id'], repete['id'], velho['id']])
+
+    def test_avisar_so_quando_precisa(self):
+        self.cfg['conserto']['avisar'] = 'precisa'
+        self.assertNotIn('aviso', self.rodar('quebra'))                 # falhou, mas tenta de novo sozinho
+        self.assertIn('aviso', self.rodar('nada'))                      # segunda falha: subiu para a pessoa
+        self.item['id'] = 'outro'
+        self.pauta(self.item)
+        self.assertNotIn('aviso', self.rodar('conserta'))               # consertou: fica no relatório
 
     def test_sem_revisor_nao_aplica(self):
         self.cfg['conserto']['revisor'] = []
