@@ -15,7 +15,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import acompanhar, config
+from . import acompanhar, config, recorrencia
 
 NOMES = {'fecha': 'fecha sozinho', 'conserta': 'agente conserta', 'investiga': 'agente investiga',
          'voce': 'só você', 'sem regra': 'sem regra'}
@@ -36,8 +36,12 @@ def _texto(it):
     return ' '.join([it.get('titulo', '')] + [str(e) for e in it.get('evidencia', [])[:4]])
 
 
+def _onde(r):
+    return f"{Path(r['arquivo']).parent.name}/{Path(r['arquivo']).name}:{r['linha']}"
+
+
 def classificar(it, hoje, t):
-    """Devolve (faixa, motivo). `t` = config['triagem']."""
+    """Devolve (faixa, motivo). `t` = config['triagem'], com `_regs` = todos os registros de falhas e lições."""
     f = it.get('fonte', '')
     if f in acompanhar.SO_PROPOSTA:
         return 'voce', 'melhoria grande de arquitetura: decisão sua (aprovar, recusar ou adiar)'
@@ -60,7 +64,11 @@ def classificar(it, hoje, t):
         ult = acompanhar.ultima_ocorrencia(it)
         d = _dias(hoje, ult) if ult else None
         if cons and cons[-1].get('segurou') and d is not None and d >= t['fecha_dias_sem_voltar']:
-            return 'fecha', f'o último conserto segurou e não voltou há {d} dias'
+            r = recorrencia.com_outro_nome(t.get('_regs') or [], it, ult)
+            if r and (hoje - r['dia']).days < t['fecha_dias_sem_voltar']:
+                return ('conserta' if it.get('vezes', 0) >= 3 else 'investiga',
+                        f"parecia resolvida, mas o mesmo erro voltou com outro nome em {r['dia']:%F} ({_onde(r)})")
+            return 'fecha', f"o último conserto segurou e não voltou há {(hoje - r['dia']).days if r else d} dias"
         if it.get('vezes', 0) >= 3:
             return 'conserta', (f"voltou {it.get('vezes')}× e as correções anotadas não seguraram: "
                                 f"subir para trava automática (validador ou gancho), como a proposta diz")
@@ -140,7 +148,8 @@ def prontidao(cfg, it, cache):
 
 def triar(cfg, itens, hoje):
     """Anota faixa e motivo em cada item (in place) e devolve o resumo da triagem."""
-    t = {**cfg['triagem'], '_grupos': cfg['pauta']['grupos'], '_relatorios': cfg['pauta']['relatorios']}
+    t = {**cfg['triagem'], '_grupos': cfg['pauta']['grupos'], '_relatorios': cfg['pauta']['relatorios'],
+         '_regs': recorrencia.todos(cfg)}
     cache, por = {}, {k: [] for k in NOMES}
     for it in itens:
         faixa, motivo = classificar(it, hoje, t)
@@ -163,12 +172,18 @@ def validar(cfg, pautas, data):
     if not base or not depois:
         return None
     hoje = dt.date.fromisoformat(data)
-    t = {**cfg['triagem'], '_grupos': cfg['pauta']['grupos'], '_relatorios': cfg['pauta']['relatorios']}
+    regs = recorrencia.todos(cfg)
+    t = {**cfg['triagem'], '_grupos': cfg['pauta']['grupos'], '_relatorios': cfg['pauta']['relatorios'],
+         '_regs': [r for r in regs if r['dia'] and r['dia'] <= hoje]}  # só o que já se sabia naquele dia
     fecha = [i for i in base['itens'] if acompanhar.tipo(i) == 'problema' and classificar(i, hoje, t)[0] == 'fecha']
     # "Voltou" = aconteceu de novo depois da data. Falha que volta reaparece toda semana porque o motor lista o
-    # histórico; aí vale a ocorrência nova (data do conserto mais recente). Nas outras fontes, a fonte gerar de novo.
+    # histórico; aí vale a ocorrência nova (data do conserto mais recente), com o mesmo nome ou com outro. Nas outras
+    # fontes, a fonte gerar de novo.
     erros = []
     for i in fecha:
+        if i['fonte'] == 'falhas que voltam' and recorrencia.com_outro_nome(regs, i, data):
+            erros.append(i)
+            continue
         for p in depois:
             j = next((x for x in p.get('itens', []) if x['id'] == i['id'] and not x.get('carregado')), None)
             if j and (i['fonte'] != 'falhas que voltam' or (acompanhar.ultima_ocorrencia(j) or '') > data):
@@ -212,11 +227,12 @@ def _fechados(cfg):
     return arq, acompanhar.ler(arq, {})
 
 
-def _voltou(it, f, semana):
-    """Fechado sozinho que aconteceu de novo: falha que volta com ocorrência nova; outras fontes, a fonte gerou
-    o item de novo numa semana depois do fechamento."""
+def _voltou(it, f, semana, regs=()):
+    """Fechado sozinho que aconteceu de novo: falha que volta com ocorrência nova (com o mesmo nome ou com outro);
+    outras fontes, a fonte gerou o item de novo numa semana depois do fechamento."""
     if it.get('fonte') == 'falhas que voltam':
-        return (acompanhar.ultima_ocorrencia(it) or '') > (f.get('ultima') or f['quando'])
+        return (acompanhar.ultima_ocorrencia(it) or '') > (f.get('ultima') or f['quando']) or \
+            bool(recorrencia.com_outro_nome(regs, it, f['quando']))
     # Outras fontes: a fonte gerou de novo E com evidência que não existia no fechamento (a mesma noite ou a
     # mesma lição listada outra vez não é volta).
     novas = set(map(str, it.get('evidencia', []))) - set(f.get('evidencia', []))
@@ -230,12 +246,12 @@ def fechar(cfg, itens, hoje):
     fechado sozinho nunca é fechado sozinho de novo: vai para "agente investiga". Devolve (mantidos, fechados, reabertos).
     """
     arq, fech = _fechados(cfg)
-    semana = f'{hoje:%F}'
+    semana, regs = f'{hoje:%F}', recorrencia.todos(cfg)
     mantidos, fechados, reabertos = [], [], []
     for it in itens:
         f = fech.get(it['id'])
         if f and not f.get('reaberto'):
-            if _voltou(it, f, semana):
+            if _voltou(it, f, semana, regs):
                 f.update(reaberto=semana, vezes_reaberto=f.get('vezes_reaberto', 0) + 1)
                 it['faixa'], it['motivo_faixa'] = 'investiga', f"voltou depois de fechado sozinho em {f['quando']}: um agente investiga"
                 it['reaberto'] = f['quando']

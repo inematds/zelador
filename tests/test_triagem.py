@@ -41,6 +41,24 @@ class Regras(unittest.TestCase):
         self.assertEqual(self.faixa(it('falhas que voltam', vezes=71, consertos=nao)), 'conserta')
         self.assertEqual(self.faixa(it('falhas que voltam', vezes=2, consertos=nao)), 'investiga')
 
+    def test_nao_fecha_o_que_voltou_com_outro_nome(self):
+        """Caso real: o mesmo erro anotado com outras palavras fica em outro grupo, e o grupo velho parecia resolvido."""
+        item = it('falhas que voltam', 'catalogo.json regravado com indentação reformatou o arquivo inteiro', vezes=5,
+                  consertos=[{'data': '2026-11-20', 'segurou': True}],
+                  evidencia=['2026-11-20 · loja/FALHAS.md:9 — catalogo.json regravado com indentação → correção: trava'])
+        reg = lambda dia, texto: {'arquivo': '/x/loja/FALHAS.md', 'linha': 3, 'texto': texto, 'dia': dt.date.fromisoformat(dia)}
+        outro = 'publicação da loja: catalogo.json gravado com indentação, a trava barrou o arquivo reformatado'
+        def faixa(*regs):
+            return triagem.classificar(item, HOJE, {**T, '_regs': list(regs)})
+        f, m = faixa(reg('2026-12-20', outro))
+        self.assertEqual(f, 'conserta')
+        self.assertIn('voltou com outro nome em 2026-12-20 (loja/FALHAS.md:3)', m)
+        # a ocorrência com outro nome também já faz mais de 21 dias: fecha, contando os dias a partir dela
+        self.assertEqual(faixa(reg('2026-11-25', outro)), ('fecha', 'o último conserto segurou e não voltou há 26 dias'))
+        # citar o mesmo arquivo num assunto diferente não é o mesmo erro; assunto parecido sem o arquivo também não
+        self.assertEqual(faixa(reg('2026-12-20', 'tradução do rodapé: catalogo.json ganhou um campo opcional novo'))[0], 'fecha')
+        self.assertEqual(faixa(reg('2026-12-20', 'relatório regravado com indentação reformatou o arquivo'))[0], 'fecha')
+
     def test_madrugadas(self):
         self.assertEqual(self.faixa(it('madrugadas', noites=1, vezes=1)), 'fecha')
         self.assertEqual(self.faixa(it('madrugadas', noites=7, vezes=7)), 'investiga')
