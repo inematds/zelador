@@ -3,6 +3,7 @@
 Se `pauta.recorrencia` aponta para o agente-que-aprende, usa o motor dele (degraus e sugestões);
 senão usa o agrupamento interno abaixo, mais simples.
 """
+import functools
 import re
 import sys
 import unicodedata
@@ -68,16 +69,21 @@ def citacoes(texto):
     return {x.split('/')[-1].lower() for x in ARQUIVO_CITADO.findall(texto)} - NOMES_COMUNS
 
 
+@functools.lru_cache(maxsize=20000)
+def _chaves(texto):
+    return citacoes(texto), frozenset(tokens(ARQUIVO_CITADO.sub(' ', texto)))
+
+
 def mesmo_erro(a, b):
     """Os dois textos falam do mesmo erro: citam dois arquivos em comum, ou um arquivo e palavras parecidas.
 
     Calibrado em 10 fechamentos reais: um arquivo só, sem outras palavras em comum, é coincidência (assuntos
     diferentes sobre o mesmo arquivo); o nome do arquivo não conta como palavra.
     """
-    comuns = citacoes(a) & citacoes(b)
+    (ca, ta), (cb, tb) = _chaves(a), _chaves(b)
+    comuns = ca & cb
     if len(comuns) >= 2:
         return True
-    ta, tb = (tokens(ARQUIVO_CITADO.sub(' ', x)) for x in (a, b))
     return bool(comuns) and len(ta & tb) >= 3 and jaccard(ta, tb) >= 0.10
 
 
