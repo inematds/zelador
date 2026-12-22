@@ -188,10 +188,15 @@ def proximo_previsto(horarios, depois):
 
 
 def rodando_agora(servicos):
-    """Serviços que estão no meio de uma execução: o timer não marca a próxima enquanto o serviço não termina."""
+    """{serviço: estado} dos que estão no meio de uma execução: o timer não marca a próxima enquanto não terminam.
+    'activating' = tarefa em andamento; 'active' também pode ser um programa que fica no ar de propósito."""
     saida = sh(['systemctl', '--user', 'show', '--no-pager', '-p', 'Id,ActiveState', *servicos]) if servicos else ''
-    return {m.group(1) for b in saida.split('\n\n') if re.search(r'^ActiveState=(activating|active)$', b, re.M)
-            for m in [re.search(r'^Id=(\S+)$', b, re.M)] if m}
+    out = {}
+    for b in saida.split('\n\n'):
+        nome, estado = re.search(r'^Id=(\S+)$', b, re.M), re.search(r'^ActiveState=(activating|active)$', b, re.M)
+        if nome and estado:
+            out[nome.group(1)] = estado.group(1)
+    return out
 
 
 def rotinas_paradas(estado, agora=None, inicios=None):
@@ -222,13 +227,18 @@ def rotinas_paradas(estado, agora=None, inicios=None):
         if not h or ultimo > h[-1] + 1:
             h.append(int(ultimo))
             del h[:-9]
+        ocupado = ocupados.get(t.get('activates'))
+        if ocupado and agora - ultimo < 86400:
+            continue  # ainda está trabalhando
+        if ocupado == 'activating':  # tarefa que não termina, mesmo que o próximo horário (semanal) ainda não tenha chegado
+            out.append((u.removesuffix('.timer'), agora - ultimo, None, agora - ultimo, True))
+            continue
         a = ag.get(u) or {}
         previsto = proximo_previsto(a['horarios'], ultimo) if a.get('horarios') else None
         if previsto is not None:
             atraso = agora - previsto - a['folga']
-            presa = t.get('activates') in ocupados
-            if atraso > 3600 and not (presa and agora - ultimo < 86400):
-                out.append((u.removesuffix('.timer'), agora - ultimo, None, atraso, presa))
+            if atraso > 3600:
+                out.append((u.removesuffix('.timer'), agora - ultimo, None, atraso, bool(ocupado)))
             continue
         vistos = []
         for x in sorted(inicios.get(t.get('activates'), [])):

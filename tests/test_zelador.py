@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -210,6 +211,25 @@ class RotinaParada(Base):
         self.assertEqual(self.calendario(ini, h('2026-12-21 12:00'), 'activating', proximo=prox), [])
         presa = self.calendario(ini, h('2026-12-23 12:00'), 'activating', proximo=prox)
         self.assertTrue(presa[0][4])
+
+    def test_semanal_que_nao_termina_e_presa_antes_do_proximo_horario(self):
+        h = lambda s: dt.datetime.strptime(s, '%Y-%m-%d %H:%M').timestamp()
+        ini = h('2026-12-21 08:00')
+        semana = '2026-12-28 08:00:00'
+        self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'activating', proximo=semana)[0][4])
+        self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana), [])   # programa que fica no ar
+
+    def test_sem_calendario_mas_ainda_rodando_nao_e_parada(self):
+        agora = time.time()
+        def sh(cmd, timeout=120):
+            if '--output=json' in cmd:
+                return json.dumps([{'unit': 'a.timer', 'activates': 'a.service', 'last': int((agora - 11000) * 1e6)}])
+            if 'list-unit-files' in cmd:
+                return 'a.timer enabled enabled\n'
+            return 'Id=a.service\nActiveState=activating\n' if 'Id,ActiveState' in cmd else ''
+        ritmo = {'a.service': [agora - 11000 - n * 3600 for n in (4, 3, 2, 1, 0)]}
+        with mock.patch('zelador.noite.sh', side_effect=sh):
+            self.assertEqual(noite.rotinas_paradas({}, agora, ritmo), [])
 
     def test_duracao_do_systemd(self):
         self.assertEqual([noite._segundos(x) for x in ('4min', '1h 30min', '0', '', '500ms')], [240, 5400, 0, 0, 0.5])
