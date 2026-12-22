@@ -65,8 +65,14 @@ NOMES_COMUNS = {'index.html', 'package.json', 'package-lock.json', 'config.toml'
 
 
 def citacoes(texto):
-    """Nomes de arquivo citados: é o que não muda quando o mesmo erro volta escrito de outro jeito."""
-    return {x.split('/')[-1].lower() for x in ARQUIVO_CITADO.findall(texto)} - NOMES_COMUNS
+    """Nomes de arquivo citados: é o que não muda quando o mesmo erro volta escrito de outro jeito. Nome que todo
+    projeto tem (main.py) só vale junto com a pasta (api/main.py)."""
+    out = set()
+    for x in ARQUIVO_CITADO.findall(texto):
+        partes = [p for p in x.lower().split('/') if p not in ('', '.', '..', '~')]
+        if partes and (partes[-1] not in NOMES_COMUNS or len(partes) > 1):
+            out.add('/'.join(partes[-2:]) if partes[-1] in NOMES_COMUNS else partes[-1])
+    return out
 
 
 @functools.lru_cache(maxsize=20000)
@@ -78,7 +84,8 @@ def mesmo_erro(a, b):
     """Os dois textos falam do mesmo erro: citam dois arquivos em comum, ou um arquivo e palavras parecidas.
 
     Calibrado em 10 fechamentos reais: um arquivo só, sem outras palavras em comum, é coincidência (assuntos
-    diferentes sobre o mesmo arquivo); o nome do arquivo não conta como palavra.
+    diferentes sobre o mesmo arquivo); o nome do arquivo não conta como palavra. Limite conhecido: o mesmo erro contado
+    sem nenhuma palavra em comum ("duplicou produtos" / "itens repetidos") escapa.
     """
     (ca, ta), (cb, tb) = _chaves(a), _chaves(b)
     comuns = ca & cb
