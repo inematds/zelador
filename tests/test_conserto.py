@@ -230,6 +230,12 @@ class Conserto(unittest.TestCase):
         self.assertEqual(r['feito'][0]['resultado'], 'pulado')
         self.assertFalse((self.home / 'agente.log').exists())
         self.assertIn('ganchos-loja.json', self.estado()[i['id']]['subiu']['motivo'])
+        # no grupo de mesma causa, quem está preso sobe e o outro é tentado
+        a = self.outro('caixa.py soma errada no caixa da loja', ['2026-12-20 · x'], explicacao={'conserto': 'mudar ganchos-loja.json'})
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['2026-12-18 · x'])
+        self.pauta(a, b)
+        self.assertEqual([f['resultado'] for f in self.rodar('conserta')['feito']], ['pulado', 'consertado'])
+        self.assertIn('subiu', self.estado()[a['id']])
         # citando também um arquivo permitido, o agente tenta
         j = self.outro('python no lugar de python3', ['x'], explicacao={'conserto': 'ganchos-loja.json e baixar.py'})
         self.assertIsNone(conserto._so_em_proibido(j, self.cfg['conserto']))

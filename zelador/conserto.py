@@ -479,15 +479,18 @@ def _rodar(cfg, maximo, simular, hoje, avisar_fim):
             break
         if it['id'] in vistos:  # a causa já teve a vez dela nesta rodada
             continue
-        preso = _so_em_proibido(it, c)
-        if preso:
+        grupo = [it] + [o for o in cands if o is not it and o['id'] not in vistos and mesma_causa(cfg, it, o)]
+        vistos |= {o['id'] for o in grupo}
+        presos = {o['id']: _so_em_proibido(o, c) for o in grupo}
+        for it in [o for o in grupo if presos[o['id']]]:
+            preso = presos[it['id']]
             motivo = f'o conserto fica num arquivo em que o agente não pode mexer ({preso})'
             estado.setdefault(it['id'], {'titulo': it['titulo'][:200], 'fonte': it['fonte'], 'tentativas': []})['subiu'] = \
                 {'quando': _agora(), 'motivo': motivo}
             feitos.append({'id': it['id'], 'titulo': it['titulo'][:100], 'resultado': 'pulado', 'motivo': motivo})
+        grupo = [o for o in grupo if not presos[o['id']]]
+        if not grupo:
             continue
-        grupo = [it] + [o for o in cands if o is not it and o['id'] not in vistos and mesma_causa(cfg, it, o)]
-        vistos |= {o['id'] for o in grupo}
         # quem já foi tentado responde pelo grupo: a causa tem uma conta só de tentativas e uma só mudança guardada
         it = max(grupo, key=lambda o: sum(t.get('resultado') == 'falhou' for t in (estado.get(o['id']) or {}).get('tentativas', [])))
         reg = tentar(cfg, it, estado, hoje, [o for o in grupo if o is not it][:5])
