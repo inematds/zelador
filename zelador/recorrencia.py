@@ -77,7 +77,8 @@ def citacoes(texto):
 
 @functools.lru_cache(maxsize=20000)
 def _chaves(texto):
-    return citacoes(texto), frozenset(tokens(ARQUIVO_CITADO.sub(' ', texto)))
+    nomes = frozenset(x.split('/')[-1].lower() for x in ARQUIVO_CITADO.findall(texto))
+    return citacoes(texto), frozenset(tokens(ARQUIVO_CITADO.sub(' ', texto))), nomes
 
 
 def mesmo_erro(a, b):
@@ -87,11 +88,15 @@ def mesmo_erro(a, b):
     diferentes sobre o mesmo arquivo); o nome do arquivo não conta como palavra. Limite conhecido: o mesmo erro contado
     sem nenhuma palavra em comum ("duplicou produtos" / "itens repetidos") escapa.
     """
-    (ca, ta), (cb, tb) = _chaves(a), _chaves(b)
+    (ca, ta, na), (cb, tb, nb) = _chaves(a), _chaves(b)
     comuns = ca & cb
     if len(comuns) >= 2:
         return True
-    return bool(comuns) and len(ta & tb) >= 3 and jaccard(ta, tb) >= 0.10
+    parecido, menor = jaccard(ta, tb), min(len(ta), len(tb))
+    if not comuns:  # main.py sem dizer de qual pasta: só quando os textos são quase iguais
+        return bool(na & nb) and not (ca or cb) and menor >= 2 and parecido >= 0.6
+    minimo = 3 if menor >= 6 else max(1, (menor + 1) // 2)  # descrição curta não tem três palavras para repetir
+    return len(ta & tb) >= minimo and parecido >= 0.10
 
 
 def todos(cfg):
