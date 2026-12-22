@@ -218,6 +218,7 @@ class RotinaParada(Base):
         semana = '2026-12-28 08:00:00'
         self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'activating', proximo=semana)[0][4])
         self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana)[0][4])       # costuma terminar
+        self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana, ritmo=[ini - 604800, ini]))
         self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana, ritmo=[ini]), [])  # fica no ar
         self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active\nSubState=exited', proximo=semana), [])
 

@@ -232,8 +232,8 @@ def rotinas_paradas(estado, agora=None, inicios=None):
         if ocupado and agora - ultimo < 86400:
             continue  # ainda está trabalhando
         # tarefa que não termina, mesmo que o próximo horário (semanal) ainda não tenha chegado. Serviço comum ('active')
-        # só entra se o histórico mostra que ele costuma terminar: o timer já o começou pelo menos 3 vezes
-        if ocupado == 'activating' or (ocupado and len(inicios.get(t.get('activates'), [])) >= 3):
+        # só entra se já terminou alguma vez: o timer só começa de novo o que parou, então duas partidas bastam
+        if ocupado == 'activating' or (ocupado and len(inicios.get(t.get('activates'), [])) >= 2):
             out.append((u.removesuffix('.timer'), agora - ultimo, None, agora - ultimo, True))
             continue
         a = ag.get(u) or {}
