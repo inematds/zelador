@@ -227,6 +227,17 @@ class RotinaParada(Base):
         self.assertIn('a rotina backup terminou, mas escreveu 2 linha(s) com erro', msgs[0])
 
 
+class SoRelevante(unittest.TestCase):
+    def test_avisa_o_critico_na_hora_e_o_resto_so_se_persistir(self):
+        avisados, falha, outra = {}, 'a rotina backup falhou 1×', 'a rotina site falhou 2×'
+        disco = 'disco / em 93%'
+        self.assertEqual(noite.relevantes([falha, disco], [], avisados), [disco])                  # falha de uma noite só: não
+        self.assertEqual(noite.relevantes([falha, outra, disco], [falha, disco], avisados), [falha])  # persistiu; disco já avisado
+        self.assertEqual(noite.relevantes(['a rotina backup falhou 3×', 'disco / em 94%'], [falha, outra], avisados), [])
+        self.assertEqual(noite.relevantes([], [falha], avisados), [])
+        self.assertEqual(noite.relevantes([disco], [], avisados), [disco])                         # sumiu e voltou: avisa
+
+
 class RegistroParaIA(Base):
     def test_oculta_senha_e_respeita_desligado(self):
         log = self.home / 'r.log'

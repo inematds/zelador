@@ -31,6 +31,8 @@ PADRAO = {
         'cron': True,
         'ignorar': [],                     # unidades/identificadores que são só barulho
         'avisar_limpa': True,              # manda uma linha mesmo quando a noite foi limpa
+        'avisar': 'sempre',                # 'sempre' = toda noite; 'relevante' = uma vez por problema, e só o que é crítico
+                                           # (memória, disco, rotina parada ou presa) ou grave por duas noites seguidas
         'trechos': True,                   # false = aviso e relatório sem trechos dos registros (dados sensíveis)
     },
     'pauta': {

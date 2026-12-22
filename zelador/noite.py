@@ -304,6 +304,34 @@ def presos():
     return [l.split()[0] for l in saida.splitlines() if l.split()]
 
 
+CRITICO = re.compile(r'falta de memória|disco / em|parou de rodar|está presa')
+
+
+def _chave(texto):
+    return re.sub(r'\d+', '#', texto)[:90]
+
+
+def relevantes(grave, anterior, avisados):
+    """O que vale incomodar a pessoa: crítico na primeira vez; o resto, só se já estava grave na noite anterior.
+    Cada problema avisa uma vez; se sumir por uma noite e voltar, avisa de novo. Atualiza `avisados` no lugar."""
+    agora, antes = {_chave(g): g for g in grave}, {_chave(g) for g in anterior}
+    for k in [k for k in avisados if k not in agora]:
+        del avisados[k]
+    novos = [g for k, g in agora.items() if k not in avisados and (CRITICO.search(g) or k in antes)]
+    for g in novos:
+        avisados[_chave(g)] = True
+    return novos
+
+
+def _noite_anterior(pasta, hoje):
+    """Lista de graves da última noite gravada antes de hoje (até 3 dias atrás)."""
+    for n in range(1, 4):
+        p = pasta / f'{dt.date.fromisoformat(hoje) - dt.timedelta(days=n):%F}.json'
+        if p.is_file():
+            return json.loads(p.read_text()).get('grave', [])
+    return []
+
+
 def rodar(cfg, horas=None, sem_aviso=False):
     c = cfg['noite']
     horas = horas or c['horas']
@@ -406,6 +434,7 @@ def rodar(cfg, horas=None, sem_aviso=False):
     rel = pasta / f'{hoje}.md'
     rel.write_text(controle.ocultar('\n'.join(L)) + '\n')
     (pasta / f'{hoje}.json').write_text(json.dumps({'grave': grave, 'atencao': atencao, 'origem': origem}, ensure_ascii=False, indent=1))
+    valem = relevantes(grave, _noite_anterior(pasta, hoje), estado.setdefault('avisados', {})) if c['avisar'] == 'relevante' else None
     estado['ultima'] = hoje
     arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1))
     resultado = {'relatorio': str(rel), 'grave': len(grave), 'atencao': len(atencao)}
@@ -419,6 +448,16 @@ def rodar(cfg, horas=None, sem_aviso=False):
     if cron_sem_log and 'cron' not in puladas:
         faltou.append(f'{cron_sem_log} tarefa(s) do cron sem arquivo de registro')
     ressalva = ('\nNão consegui verificar: ' + '; '.join(faltou) + '.') if faltou else ''
+    if valem is not None:  # só o que é relevante, uma vez por problema; o resto fica no relatório
+        if not valem:
+            resultado['aviso'] = 'nada relevante novo: só no relatório'
+            return resultado
+        resto = len(grave) - len(valem)
+        msg = f'🌙 Madrugada {hoje}: {len(valem)} problema(s) que precisam de atenção\n' + \
+              '\n'.join(f'• {x}' for x in valem[:8]) + (f'\n(outros {resto} estão no relatório)' if resto else '') + \
+              f'\nRelatório: {rel}'
+        resultado['aviso'] = avisar.avisar(cfg, controle.ocultar(msg))
+        return resultado
     if grave:
         msg = f'🌙 Madrugada {hoje}: {len(grave)} GRAVE, {len(atencao)} atenção\n' + \
               '\n'.join(f'• {x}' for x in grave[:8]) + \
