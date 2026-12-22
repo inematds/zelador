@@ -78,6 +78,8 @@ class Decidir(unittest.TestCase):
         self.assertEqual(i('todos depois')[0], dict.fromkeys(range(1, 6), 'adiar'))
         self.assertEqual(i('1 e 2 pode\n4: analisar')[0], {1: 'aprovar', 2: 'aprovar', 4: 'analisar'})
         self.assertEqual(i('sim', 1)[0], {1: 'aprovar'})
+        self.assertEqual(i('1 yes, 2 no, 3 later')[0], i('1 sí, 2 no, 3 después')[0])
+        self.assertEqual(i('1 yes, 2 no, 3 later')[0], {1: 'aprovar', 2: 'recusar', 3: 'adiar'})
 
     def test_na_duvida_nao_grava(self):
         i = lambda t: decidir.interpretar(t, [1, 2, 3])
@@ -85,23 +87,58 @@ class Decidir(unittest.TestCase):
         self.assertEqual(i('1 talvez, 2 sim'), ({2: 'aprovar'}, ['1 talvez']))
         self.assertEqual(i('9 sim'), ({}, ['item 9 (não está na lista)']))
         self.assertEqual(i('1, 2'), ({}, ['item 1 sem decisão', 'item 2 sem decisão']))
+        self.assertEqual(i('1, talvez, 2 sim'), ({2: 'aprovar'}, ['item 1 sem decisão', 'talvez']))
+        self.assertEqual(i('1 não, 1 sim'), ({}, ['item 1 com duas respostas diferentes']))
         decidir.montar(self.cfg)
         self.assertIn('Nada foi gravado', decidir.aplicar(self.cfg, 'qual é o 1?'))
         self.assertFalse((config.dados(self.cfg) / 'decisoes.json').exists())
 
     def test_aviso_da_semana(self):
         self.cfg['pauta']['decidir_no_aviso'] = 2
-        with mock.patch('zelador.triagem.aplicar', side_effect=lambda c, its, h: (None, '')), \
-                mock.patch('zelador.pauta.de_pendencias', return_value=self.itens):
+        self.cfg['triagem']['ligada'] = True
+        triada = mock.patch('zelador.triagem.aplicar', side_effect=lambda c, its, h: ({'contagem': {}}, ''))
+        with triada, mock.patch('zelador.pauta.de_pendencias', return_value=self.itens):
             r = pauta.gerar(self.cfg, avisar_link=True, sem_ia=True, hoje=dt.date(2026, 12, 28))
         self.assertEqual(r['aviso'], 'ok')
         self.assertEqual(len(self.avisos), 1)
         self.assertIn('2 coisa(s) que só você decide (pauta de 28/12)', self.avisos[0])
         self.avisos.clear()                                                    # semana sem nada para a pessoa: nenhuma mensagem
-        with mock.patch('zelador.pauta.de_pendencias', return_value=[]), \
+        with triada, mock.patch('zelador.pauta.de_pendencias', return_value=[]), \
                 mock.patch('zelador.acompanhar.carregar_pendentes', return_value=[]):
             r = pauta.gerar(self.cfg, avisar_link=True, sem_ia=True, hoje=dt.date(2027, 1, 4))
         self.assertEqual(self.avisos, [])
+        self.cfg['triagem']['ligada'] = False                                  # sem triagem não há "só você": vale o aviso antigo
+        with mock.patch('zelador.pauta.de_pendencias', return_value=self.itens):
+            pauta.gerar(self.cfg, avisar_link=True, sem_ia=True, hoje=dt.date(2027, 1, 11))
+        self.assertIn('Pauta da semana', self.avisos[0])
+
+    def test_resposta_atrasada_cai_no_item_que_a_pessoa_leu(self):
+        antiga = decidir.montar(self.cfg)
+        self.itens = [self.item('outra coisa z', 'alta', 1)]
+        self.gravar('2026-12-28')
+        nova = decidir.montar(self.cfg)
+        self.assertEqual(nova['itens'][0]['n'], 6)                             # os números não se repetem
+        self.assertIn('Responda assim: zelador 6 sim', decidir.texto(self.cfg, nova))
+        r = decidir.aplicar(self.cfg, '1 sim')
+        self.assertIn('já tinha saído da pauta: ' + antiga['itens'][0]['titulo'], r)
+        self.assertFalse((config.dados(self.cfg) / 'decisoes.json').exists())
+        decidir.aplicar(self.cfg, 'todos sim')                                 # "todos" = a lista mais nova
+        self.assertEqual(self.decisoes(), {'z': 'aprovar'})
+
+    def test_decisao_do_painel_nao_e_trocada_pelo_chat(self):
+        lista = decidir.montar(self.cfg)
+        painel.decidir(self.cfg, {'id': lista['itens'][0]['id'], 'decisao': 'recusar', 'nota': 'já tenho outra coisa'})
+        r = decidir.aplicar(self.cfg, '1 sim, 2 sim')
+        self.assertIn('não mudei, já está decidido no painel', r)
+        self.assertEqual(self.decisoes(), {'d': 'recusar', 'b': 'aprovar'})
+        self.assertIn('já tenho outra coisa', (config.dados(self.cfg) / 'decisoes.json').read_text())
+        decidir.aplicar(self.cfg, '2 não')                                     # mudar o que ele mesmo disse no chat: pode
+        self.assertEqual(self.decisoes()['b'], 'recusar')
+
+    def test_nunca_mais_de_cinco(self):
+        self.assertEqual(len(decidir.montar(self.cfg, 8)['itens']), 5)
+        (config.dados(self.cfg) / 'decidir.json').unlink()
+        self.assertEqual(decidir.montar(self.cfg, -2)['itens'], [])
 
 
 if __name__ == '__main__':

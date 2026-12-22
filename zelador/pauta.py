@@ -618,7 +618,8 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     n_lic = sum(1 for i in visiveis if acompanhar.tipo(i) == 'licao')
     res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'grandeza': n_gr, 'acumulados': pend, 'criticas': n_crit,
            'licoes': n_lic, 'erros': erros, 'triagem': (res_triagem or {}).get('contagem')}
-    if avisar_link and cfg['pauta']['decidir_no_aviso']:  # mensagem curta: só o que depende da pessoa, para responder no chat
+    # mensagem curta: só o que depende da pessoa, para responder no chat (é a triagem que diz o que depende dela)
+    if avisar_link and cfg['pauta']['decidir_no_aviso'] and cfg['triagem']['ligada'] and res_triagem:
         from . import decidir
         msg = decidir.texto(cfg, decidir.montar(cfg, cfg['pauta']['decidir_no_aviso']))
         res['aviso'] = avisar.avisar(cfg, controle.ocultar(msg)) if msg else 'nada depende de você: só no painel'
