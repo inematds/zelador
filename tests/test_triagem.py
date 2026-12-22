@@ -59,6 +59,12 @@ class Regras(unittest.TestCase):
         self.assertEqual(faixa(reg('2026-12-20', 'tradução do rodapé: catalogo.json ganhou um campo opcional novo'))[0], 'fecha')
         self.assertEqual(faixa(reg('2026-12-20', 'relatório regravado com indentação reformatou o arquivo'))[0], 'fecha')
 
+    def test_nome_que_todo_projeto_tem_so_vale_com_a_pasta(self):
+        r = triagem.recorrencia
+        self.assertFalse(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py caiu sem memória ao abrir'))
+        self.assertTrue(r.mesmo_erro('api/app.py caiu sem memória ao abrir', '~/x/api/app.py caiu sem memória de novo ao abrir'))
+        self.assertFalse(r.mesmo_erro('api/app.py caiu sem memória ao abrir', 'web/app.py caiu sem memória ao abrir'))
+
     def test_madrugadas(self):
         self.assertEqual(self.faixa(it('madrugadas', noites=1, vezes=1)), 'fecha')
         self.assertEqual(self.faixa(it('madrugadas', noites=7, vezes=7)), 'investiga')

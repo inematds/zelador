@@ -268,6 +268,23 @@ def fechar(cfg, itens, hoje):
             fechados.append(it)
             continue
         mantidos.append(it)
+    # Fechado que a pauta nem lista mais (saiu dos primeiros grupos), mas o erro voltou com outro nome e ninguém o representa
+    from . import pauta  # import local: pauta importa este módulo
+    atuais = {i['id'] for i in itens}
+    textos = [recorrencia.texto_do_item(i) for i in itens if i.get('fonte') == 'falhas que voltam']
+    for k, f in fech.items():
+        if f.get('fonte') != 'falhas que voltam' or f.get('reaberto') or k in atuais:
+            continue
+        r = recorrencia.com_outro_nome(regs, f, f['quando'])
+        if not r or any(recorrencia.mesmo_erro(recorrencia.texto_do_item(f), t) for t in textos):
+            continue
+        it = pauta.item('falhas que voltam', f['titulo'], 'ler o registro novo e corrigir a causa',
+                        [*f.get('evidencia', []), f"{r['dia']:%F} · {_onde(r)} — {r['texto'][:200]}"], 'média')
+        it.update(id=k, faixa='investiga', reaberto=f['quando'],
+                  motivo_faixa=f"fechado em {f['quando']}, voltou com outro nome em {r['dia']:%F} ({_onde(r)})")
+        f.update(reaberto=semana, vezes_reaberto=f.get('vezes_reaberto', 0) + 1)
+        mantidos.append(it)
+        reabertos.append(it)
     arq.write_text(json.dumps(fech, ensure_ascii=False, indent=1))
     return mantidos, fechados, reabertos
 
