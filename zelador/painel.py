@@ -157,6 +157,7 @@ def decidir(cfg, corpo):
         ant = dec.get(it['id'], {})
         dec[it['id']] = {'decisao': corpo['decisao'], 'nota': str(corpo.get('nota', ''))[:2000],
                          'quando': dt.datetime.now().isoformat(timespec='minutes'), 'semana': pauta['semana'],
+                         'via': 'chat' if corpo.get('via') == 'chat' else 'painel',
                          'fonte': it['fonte'], 'titulo': it['titulo'], 'proposta': it['proposta'],
                          **({'enviado': ant['enviado']} if ant.get('enviado') and ant.get('decisao') == corpo['decisao'] else {})}
     arq.write_text(json.dumps(dec, ensure_ascii=False, indent=1))

@@ -29,9 +29,12 @@ def _arquivo(cfg):
 
 
 def _listas(cfg):
-    """{'ultimo': número já usado, 'listas': [mais antiga … mais nova]}. Os números não se repetem de uma semana para a
-    outra: resposta atrasada cai no item que a pessoa leu, nunca no que tomou o lugar dele."""
-    return painel.ler(_arquivo(cfg), {}) or {'ultimo': 0, 'listas': []}
+    """{'ultimo': número já usado, 'listas': [mais antiga … mais nova]}. Os números nunca se repetem: resposta atrasada
+    cai no item que a pessoa leu, nunca no que tomou o lugar dele."""
+    d = painel.ler(_arquivo(cfg), {})
+    if d.get('itens'):  # formato da primeira versão: uma lista só
+        d = {'ultimo': max(i['n'] for i in d['itens']), 'listas': [d]}
+    return d if d.get('listas') else {'ultimo': d.get('ultimo', 0), 'listas': []}
 
 
 def montar(cfg, maximo=5):
@@ -41,16 +44,16 @@ def montar(cfg, maximo=5):
     if guardado['listas'] and guardado['listas'][-1]['semana'] == pauta['semana'] and guardado['listas'][-1]['itens']:
         return guardado['listas'][-1]
     dec = painel.ler(config.dados(cfg) / 'decisoes.json', {})
-    feitos = {k for k, e in painel.ler(config.dados(cfg) / 'consertos.json', {}).items() if e.get('consertado')}
+    # consertado sai da lista; consertado que ainda deixou uma pergunta para a pessoa (`subiu`) fica
+    feitos = {k for k, e in painel.ler(config.dados(cfg) / 'consertos.json', {}).items() if e.get('consertado') and not e.get('subiu')}
     ordem = {'alta': 0, 'média': 1, 'baixa': 2}
     abertos = [i for i in pauta['itens'] if i.get('faixa') == 'voce' and i['id'] not in feitos and
                ((dec.get(i['id']) or {}).get('decisao') in (None, '') or i.get('adiado_em'))]
     abertos.sort(key=lambda i: (bool(i.get('adiado_em')), ordem.get(i.get('gravidade'), 3), -i.get('semanas_pendente', 0)))
-    primeiro = guardado['ultimo'] + 1 if guardado['ultimo'] < 90 else 1  # recomeça depois de uns 4 meses
     lista = {'semana': pauta['semana'], 'de_fora': max(0, len(abertos) - maximo), 'itens': [
         {'n': n, 'id': i['id'], 'titulo': _curto(i['titulo'], 110),
          'resumo': '' if i['fonte'] == 'pendências paradas' else _curto(i.get('proposta_simples') or i.get('proposta') or '', 170)}
-        for n, i in enumerate(abertos[:maximo], primeiro)]}
+        for n, i in enumerate(abertos[:maximo], guardado['ultimo'] + 1)]}
     if lista['itens']:
         guardado = {'ultimo': lista['itens'][-1]['n'], 'listas': [*guardado['listas'], lista][-8:]}
         _arquivo(cfg).write_text(json.dumps(guardado, ensure_ascii=False, indent=1))
@@ -80,7 +83,7 @@ def interpretar(resposta, numeros, todos=None):
     t = ''.join(c for c in unicodedata.normalize('NFD', resposta.lower()) if not unicodedata.combining(c))
     t = re.sub(r'^\s*/?zelador\b[\s:,]*', '', t)
     ops = '|'.join(sorted(PALAVRAS, key=len, reverse=True))
-    out, nao, espera, conflito = {}, [], [], set()
+    out, nao, espera, conflito, duvida = {}, [], [], set(), set()
     for parte in re.split(rf'[,;\n]+|\s+e\s+|\s+(?=(?:\d+|tod[oa]s|tudo)\s*[:=-]?\s*(?:{ops})\b)', t):
         parte = parte.strip(' .!')
         if not parte:
@@ -92,6 +95,7 @@ def interpretar(resposta, numeros, todos=None):
         if not m or (not m.group(1) and not espera and len(todos) != 1):
             nao += [f'item {n} sem decisão' for n in espera] + [parte]
             espera = []  # "1, talvez, 2 sim": o 1 ficou em dúvida, não vai de carona no sim do 2
+            duvida |= {int(x) for x in re.findall(r'\d+', parte)}  # "1 sim, 1 não sei": o 1 também não vale
             continue
         alvo = m.group(1) or ''
         ns = todos if alvo[:1] == 't' else [int(x) for x in alvo.split()] or ([] if espera else todos)
@@ -104,7 +108,7 @@ def interpretar(resposta, numeros, todos=None):
                 out[n] = PALAVRAS[m.group(2)]
         espera = []
     nao += [f'item {n} sem decisão' for n in espera] + [f'item {n} com duas respostas diferentes' for n in sorted(conflito)]
-    return {n: d for n, d in out.items() if n not in conflito}, nao
+    return {n: d for n, d in out.items() if n not in conflito | duvida}, nao
 
 
 def aplicar(cfg, resposta):
@@ -117,15 +121,25 @@ def aplicar(cfg, resposta):
     dec = painel.ler(config.dados(cfg) / 'decisoes.json', {})
     semana = painel.pauta_atual(cfg)['semana']
     decisoes, nao = interpretar(resposta, list(itens), ultima)
+    por_id = {}
+    for n, d in decisoes.items():  # o mesmo item pode ter um número em cada semana
+        por_id.setdefault(itens[n]['id'], {})[n] = d
+    for ns in por_id.values():
+        if len(set(ns.values())) > 1:
+            nao.append(f"itens {' e '.join(map(str, sorted(ns)))} são o mesmo, com respostas diferentes")
+            decisoes = {n: d for n, d in decisoes.items() if n not in ns}
     linhas, gravou = [], False
     for n, d in sorted(decisoes.items()):
         i, ja = itens[n], dec.get(itens[n]['id']) or {}
         titulo = i['titulo'][:80]
-        do_painel = ja.get('decisao') and ja['decisao'] not in (d, i.get('decisao')) and \
+        do_painel = ja.get('decisao') and ja['decisao'] != d and ja.get('via') != 'chat' and \
             not (ja['decisao'] == 'adiar' and ja.get('semana', '') < semana)
         if do_painel:  # decisão tomada no painel depois da mensagem: o chat não passa por cima
             linhas.append(f"{n}. não mudei, já está decidido no painel ({NOMES[ja['decisao']]}): {titulo}")
-        elif painel.decidir(cfg, {'id': i['id'], 'decisao': d, 'nota': ja.get('nota', '')}):
+        elif ja.get('decisao') == d and ja.get('semana') == semana:
+            i['decisao'] = d
+            linhas.append(f'{n}. já estava assim ({NOMES[d]}): {titulo}')
+        elif painel.decidir(cfg, {'id': i['id'], 'decisao': d, 'nota': ja.get('nota', ''), 'via': 'chat'}):
             i['decisao'], gravou = d, True
             linhas.append(f'{n}. {NOMES[d]}: {titulo}')
         else:
