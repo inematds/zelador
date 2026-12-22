@@ -58,6 +58,51 @@ def jaccard(a, b):
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
+ARQUIVO_CITADO = re.compile(r'[\w./-]*[\w-]+\.(?:py|sh|mjs|cjs|js|ts|tsx|jsonl?|html|css|toml|ya?ml|sql|service|timer)\b', re.I)
+NOMES_COMUNS = {'index.html', 'package.json', 'package-lock.json', 'config.toml', 'config.json', 'config.yaml', 'settings.json',
+                'tsconfig.json', 'main.py', 'app.py', 'server.js', 'style.css', 'styles.css', 'script.js', 'docker-compose.yml'}
+
+
+def citacoes(texto):
+    """Nomes de arquivo citados: é o que não muda quando o mesmo erro volta escrito de outro jeito."""
+    return {x.split('/')[-1].lower() for x in ARQUIVO_CITADO.findall(texto)} - NOMES_COMUNS
+
+
+def mesmo_erro(a, b):
+    """Os dois textos falam do mesmo erro: citam dois arquivos em comum, ou um arquivo e palavras parecidas.
+
+    Calibrado em 10 fechamentos reais: um arquivo só, sem outras palavras em comum, é coincidência (assuntos
+    diferentes sobre o mesmo arquivo); o nome do arquivo não conta como palavra.
+    """
+    comuns = citacoes(a) & citacoes(b)
+    if len(comuns) >= 2:
+        return True
+    ta, tb = (tokens(ARQUIVO_CITADO.sub(' ', x)) for x in (a, b))
+    return bool(comuns) and len(ta & tb) >= 3 and jaccard(ta, tb) >= 0.10
+
+
+def todos(cfg):
+    """Todos os registros de falhas e lições, com `dia` (date) quando dá para saber."""
+    regs = [r for f in controle.achar(cfg, 'falhas') + controle.achar(cfg, 'licoes') for r in controle.registros(f)]
+    for r in regs:
+        r['dia'] = controle.data_de(r.get('data') or '') or controle.data_de(r['texto'])
+    return regs
+
+
+def texto_do_item(it):
+    return ' '.join([it.get('titulo', '')] + [str(e) for e in it.get('evidencia', [])])
+
+
+def com_outro_nome(regs, it, depois):
+    """Registro mais novo que `depois` (AAAA-MM-DD) com o mesmo erro do item, ou None. O agrupamento por texto
+    parecido separa o mesmo erro em grupos; olhar só o próprio grupo fazia fechar falha que tinha voltado."""
+    texto = texto_do_item(it)
+    if not citacoes(texto):
+        return None
+    achados = [r for r in regs if r.get('dia') and r['dia'].isoformat() > (depois or '') and mesmo_erro(r['texto'], texto)]
+    return max(achados, key=lambda r: r['dia']) if achados else None
+
+
 def sugerir(texto):
     t = sem_acento(texto.lower())
     for padrao, alvo, como in SUGESTAO:
