@@ -314,32 +314,26 @@ def presos():
     return [l.split()[0] for l in saida.splitlines() if l.split()]
 
 
-CRITICO = re.compile(r'falta de memória|disco / em|parou de rodar|está presa')
+CRITICO = re.compile(r'falta de memória|disco / em|parou de rodar|está presa|não consegui verificar')
 
 
 def _chave(texto):
-    return re.sub(r'\d+', '#', texto)[:90]
+    """O problema sem os números que mudam de uma noite para outra (vezes, dias, %); número que faz parte do nome fica."""
+    return re.sub(r'(?<![\w@.-])\d+(?:[.,:]\d+)*(?![\w-])', '#', texto)
 
 
 def relevantes(grave, anterior, avisados):
     """O que vale incomodar a pessoa: crítico na primeira vez; o resto, só se já estava grave na noite anterior.
-    Cada problema avisa uma vez; se sumir por uma noite e voltar, avisa de novo. Atualiza `avisados` no lugar."""
-    agora, antes = {_chave(g): g for g in grave}, {_chave(g) for g in anterior}
-    for k in [k for k in avisados if k not in agora]:
-        del avisados[k]
-    novos = [g for k, g in agora.items() if k not in avisados and (CRITICO.search(g) or k in antes)]
-    for g in novos:
-        avisados[_chave(g)] = True
-    return novos
+    Cada problema avisa uma vez; se sumir por uma noite e voltar, avisa de novo. Não muda `avisados`: quem marca é
+    `rodar`, depois de a mensagem sair."""
+    antes = {_chave(g) for g in anterior}
+    return [g for k, g in {_chave(g): g for g in grave}.items() if k not in avisados and (CRITICO.search(g) or k in antes)]
 
 
 def _noite_anterior(pasta, hoje):
-    """Lista de graves da última noite gravada antes de hoje (até 3 dias atrás)."""
-    for n in range(1, 4):
-        p = pasta / f'{dt.date.fromisoformat(hoje) - dt.timedelta(days=n):%F}.json'
-        if p.is_file():
-            return json.loads(p.read_text()).get('grave', [])
-    return []
+    """Lista de graves da noite de ontem; vazia se ontem não houve ronda."""
+    p = pasta / f'{dt.date.fromisoformat(hoje) - dt.timedelta(days=1):%F}.json'
+    return json.loads(p.read_text()).get('grave', []) if p.is_file() else []
 
 
 def rodar(cfg, horas=None, sem_aviso=False):
@@ -444,7 +438,6 @@ def rodar(cfg, horas=None, sem_aviso=False):
     rel = pasta / f'{hoje}.md'
     rel.write_text(controle.ocultar('\n'.join(L)) + '\n')
     (pasta / f'{hoje}.json').write_text(json.dumps({'grave': grave, 'atencao': atencao, 'origem': origem}, ensure_ascii=False, indent=1))
-    valem = relevantes(grave, _noite_anterior(pasta, hoje), estado.setdefault('avisados', {})) if c['avisar'] == 'relevante' else None
     estado['ultima'] = hoje
     arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1))
     resultado = {'relatorio': str(rel), 'grave': len(grave), 'atencao': len(atencao)}
@@ -458,15 +451,24 @@ def rodar(cfg, horas=None, sem_aviso=False):
     if cron_sem_log and 'cron' not in puladas:
         faltou.append(f'{cron_sem_log} tarefa(s) do cron sem arquivo de registro')
     ressalva = ('\nNão consegui verificar: ' + '; '.join(faltou) + '.') if faltou else ''
-    if valem is not None:  # só o que é relevante, uma vez por problema; o resto fica no relatório
-        if not valem:
+    if c['avisar'] == 'relevante':  # uma vez por problema; o resto fica no relatório
+        # fonte que ele deveria ler e não conseguiu também é problema: sem ela a noite "limpa" não prova nada
+        lista = grave + [f'não consegui verificar: {nomes_fonte[p]}' for p in puladas if c.get('cron' if p == 'cron' else 'journal')]
+        presentes = {_chave(g) for g in lista}
+        avisados = {k: v for k, v in estado.get('avisados', {}).items() if k in presentes}
+        mostra = relevantes(lista, _noite_anterior(pasta, hoje), avisados)[:8]  # o que não coube vai na próxima noite
+        if mostra:
+            resto = len(lista) - len(mostra)
+            msg = f'🌙 Madrugada {hoje}: {len(mostra)} problema(s) que precisam de atenção\n' + \
+                  '\n'.join(f'• {x}' for x in mostra) + (f'\n(outros {resto} estão no relatório)' if resto else '') + \
+                  f'\nRelatório: {rel}'
+            saiu, resultado['aviso'] = avisar.enviar(cfg, controle.ocultar(msg))
+            if saiu:  # só conta como avisado o que saiu de verdade
+                avisados.update({_chave(g): hoje for g in mostra})
+        else:
             resultado['aviso'] = 'nada relevante novo: só no relatório'
-            return resultado
-        resto = len(grave) - len(valem)
-        msg = f'🌙 Madrugada {hoje}: {len(valem)} problema(s) que precisam de atenção\n' + \
-              '\n'.join(f'• {x}' for x in valem[:8]) + (f'\n(outros {resto} estão no relatório)' if resto else '') + \
-              f'\nRelatório: {rel}'
-        resultado['aviso'] = avisar.avisar(cfg, controle.ocultar(msg))
+        estado['avisados'] = avisados
+        arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1))
         return resultado
     if grave:
         msg = f'🌙 Madrugada {hoje}: {len(grave)} GRAVE, {len(atencao)} atenção\n' + \

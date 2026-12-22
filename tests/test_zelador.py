@@ -247,15 +247,48 @@ class RotinaParada(Base):
         self.assertIn('a rotina backup terminou, mas escreveu 2 linha(s) com erro', msgs[0])
 
 
-class SoRelevante(unittest.TestCase):
-    def test_avisa_o_critico_na_hora_e_o_resto_so_se_persistir(self):
-        avisados, falha, outra = {}, 'a rotina backup falhou 1×', 'a rotina site falhou 2×'
-        disco = 'disco / em 93%'
-        self.assertEqual(noite.relevantes([falha, disco], [], avisados), [disco])                  # falha de uma noite só: não
-        self.assertEqual(noite.relevantes([falha, outra, disco], [falha, disco], avisados), [falha])  # persistiu; disco já avisado
-        self.assertEqual(noite.relevantes(['a rotina backup falhou 3×', 'disco / em 94%'], [falha, outra], avisados), [])
-        self.assertEqual(noite.relevantes([], [falha], avisados), [])
-        self.assertEqual(noite.relevantes([disco], [], avisados), [disco])                         # sumiu e voltou: avisa
+class SoRelevante(Base):
+    FALHA, DISCO = 'a rotina backup falhou 1×', 'disco / em 93%'
+
+    def test_o_critico_na_hora_e_o_resto_so_se_persistir(self):
+        r = noite.relevantes
+        self.assertEqual(r([self.FALHA, self.DISCO], [], {}), [self.DISCO])                       # falha de uma noite só: não
+        avisados = {noite._chave(self.DISCO): 'x'}
+        self.assertEqual(r([self.FALHA, 'disco / em 95%'], [self.FALHA], avisados), [self.FALHA])  # persistiu; disco já avisado
+        self.assertEqual(r(['a rotina backup falhou 3×'], [self.FALHA], {noite._chave(self.FALHA): 'x'}), [])
+
+    def test_numero_do_nome_diferencia_o_problema(self):
+        self.assertNotEqual(noite._chave('a rotina backup1 falhou 2×'), noite._chave('a rotina backup2 falhou 2×'))
+        self.assertNotEqual(noite._chave('a rotina grade@top-5 falhou'), noite._chave('a rotina grade@top-10 falhou'))
+        self.assertEqual(noite._chave('a rotina x falhou 2×, há 3 dia(s)'), noite._chave('a rotina x falhou 13×, há 4 dia(s)'))
+
+    def test_ontem_e_so_ontem(self):
+        pasta = config.dados(self.cfg, 'noite')
+        (pasta / '2026-12-20.json').write_text(json.dumps({'grave': [self.FALHA]}))
+        self.assertEqual(noite._noite_anterior(pasta, '2026-12-21'), [self.FALHA])
+        self.assertEqual(noite._noite_anterior(pasta, '2026-12-22'), [])
+
+    def ronda(self, grave, saiu=True, sem_aviso=False):
+        """Uma noite inteira com fontes falsas; devolve o que foi mandado."""
+        self.cfg['noite'].update(avisar='relevante', journal=False, cron=False)
+        mandou = []
+        with mock.patch('zelador.noite.rotinas', return_value=[]), mock.patch('zelador.noite.rotinas_paradas', return_value=[]), \
+                mock.patch('zelador.noite.relevantes', side_effect=lambda g, a, v: [x for x in grave if noite._chave(x) not in v]), \
+                mock.patch('zelador.avisar.enviar', side_effect=lambda c, m: mandou.append(m) or (saiu, 'x')):
+            noite.rodar(self.cfg, sem_aviso=sem_aviso)
+        return mandou
+
+    def avisados(self):
+        return json.loads((config.dados(self.cfg) / 'estado-noite.json').read_text()).get('avisados', {})
+
+    def test_so_conta_como_avisado_o_que_saiu(self):
+        muitos = [f'disco / em 9{n}% no volume dados{n}' for n in range(9)] + ['falta de memória no serviço z']
+        self.ronda(muitos, sem_aviso=True)
+        self.assertEqual(self.avisados(), {})
+        self.assertEqual(len(self.ronda(muitos, saiu=False)), 1)
+        self.assertEqual(self.avisados(), {})
+        self.assertEqual(self.ronda(muitos)[0].count('•'), 8)
+        self.assertEqual(len(self.avisados()), 8)
 
 
 class RegistroParaIA(Base):
