@@ -618,7 +618,11 @@ def gerar(cfg, avisar_link=False, sem_ia=False, hoje=None):
     n_lic = sum(1 for i in visiveis if acompanhar.tipo(i) == 'licao')
     res = {'pauta': str(saida), 'itens': len(problemas), 'alta': alta, 'grandeza': n_gr, 'acumulados': pend, 'criticas': n_crit,
            'licoes': n_lic, 'erros': erros, 'triagem': (res_triagem or {}).get('contagem')}
-    if avisar_link:
+    if avisar_link and cfg['pauta']['decidir_no_aviso']:  # mensagem curta: só o que depende da pessoa, para responder no chat
+        from . import decidir
+        msg = decidir.texto(cfg, decidir.montar(cfg, cfg['pauta']['decidir_no_aviso']))
+        res['aviso'] = avisar.avisar(cfg, controle.ocultar(msg)) if msg else 'nada depende de você: só no painel'
+    elif avisar_link:
         from . import painel  # import local: o painel lê a pauta que acabou de ser gravada
         efeito = painel.resumo_efeito(painel.dados_do_painel(cfg)['efeito'])
         extra = ''.join([f'\n• {efeito}' if efeito else '',

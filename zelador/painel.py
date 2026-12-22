@@ -49,7 +49,7 @@ def rotulo_fechar(it, decisao):
     return {'aprovar': 'Fazer', 'analisar': 'Analisar antes'}.get(decisao)
 
 
-def fechar(cfg):
+def fechar(cfg, aviso=True):
     pauta = pauta_atual(cfg)
     arq_dec = config.dados(cfg) / 'decisoes.json'
     dec = ler(arq_dec, {})
@@ -75,8 +75,9 @@ def fechar(cfg):
     arq_dec.write_text(json.dumps(dec, ensure_ascii=False, indent=1))
     todas = [d for d in dec.values() if d.get('semana') == pauta['semana']]
     r = {x: sum(d['decisao'] == x for d in todas) for x in ('aprovar', 'recusar', 'analisar', 'adiar')}
-    avisar.avisar(cfg, f"📋 Pauta {pauta['semana']} fechada: {r['aprovar']} aprovada(s), {r['analisar']} para analisar, "
-                       f"{r['recusar']} recusada(s), {r['adiar']} adiada(s). Entrou em {p}.")
+    if aviso:
+        avisar.avisar(cfg, f"📋 Pauta {pauta['semana']} fechada: {r['aprovar']} aprovada(s), {r['analisar']} para analisar, "
+                           f"{r['recusar']} recusada(s), {r['adiar']} adiada(s). Entrou em {p}.")
     return {'ok': True, 'enviados': len(envio), 'arquivo': str(p)}
 
 
@@ -131,14 +132,15 @@ def item_criado(cfg, iid):
     return None
 
 
-def ciencia(cfg):
+def ciencia(cfg, aviso=True):
     pauta = pauta_atual(cfg)
     if pauta.get('semana', '-') == '-':
         return None
     quando = acompanhar.dar_ciencia(cfg, pauta['semana'])
     dec = ler(config.dados(cfg) / 'decisoes.json', {})
     n = sum(1 for i in pauta['itens'] if not (dec.get(i['id']) or {}).get('decisao'))
-    avisar.avisar(cfg, f"✅ Ciência da pauta {pauta['semana']} registrada. {n} proposta(s) ainda sem decisão.")
+    if aviso:
+        avisar.avisar(cfg, f"✅ Ciência da pauta {pauta['semana']} registrada. {n} proposta(s) ainda sem decisão.")
     return {'ok': True, 'quando': quando}
 
 

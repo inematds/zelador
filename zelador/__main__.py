@@ -4,6 +4,7 @@
   zelador bloco                              instrução para colar no CLAUDE.md/AGENTS.md
   zelador noite [--sem-aviso] [--horas N]    vigia da madrugada
   zelador pauta [--avisar] [--sem-ia]        pauta da semana
+  zelador decidir ["1 sim, 2 não"] [--enviar]  o que só você decide: mostra a lista ou grava a resposta
   zelador consertar [--simular] [--max N]    fase 3: o agente conserta itens da pauta
   zelador painel                             formulário de decisão (aprovar/recusar/analisar/adiar)
   zelador agendar [--aplicar]                timers (systemd do usuário) ou linhas de cron
@@ -14,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import agendar, config, conserto, iniciar, noite, painel, pauta
+from . import agendar, avisar, config, conserto, decidir, iniciar, noite, painel, pauta
 
 
 def main(argv=None):
@@ -32,6 +33,9 @@ def main(argv=None):
     s.add_argument('--avisar', action='store_true')
     s.add_argument('--sem-ia', action='store_true')
     sub.add_parser('painel')
+    s = sub.add_parser('decidir')
+    s.add_argument('resposta', nargs='*', help='ex.: 1 sim, 2 não, 3 depois (vazio = mostra a lista)')
+    s.add_argument('--enviar', action='store_true', help='manda a lista pelo aviso configurado')
     s = sub.add_parser('consertar')
     s.add_argument('--simular', action='store_true', help='só mostra o que faria (sem chamar o agente)')
     s.add_argument('--max', type=int)
@@ -59,6 +63,14 @@ def main(argv=None):
         print(json.dumps(noite.rodar(cfg, a.horas, a.sem_aviso), ensure_ascii=False))
     elif a.acao == 'pauta':
         print(json.dumps(pauta.gerar(cfg, a.avisar, a.sem_ia), ensure_ascii=False))
+    elif a.acao == 'decidir':
+        if a.resposta:
+            print(decidir.aplicar(cfg, ' '.join(a.resposta)))
+        else:
+            msg = decidir.texto(cfg, decidir.montar(cfg, cfg['pauta']['decidir_no_aviso'] or 5))
+            print(msg or 'Nada depende de você agora.')
+            if a.enviar and msg:
+                print(avisar.avisar(cfg, msg))
     elif a.acao == 'consertar':
         print(json.dumps(conserto.rodar(cfg, a.max, a.simular), ensure_ascii=False, indent=1))
     elif a.acao == 'painel':

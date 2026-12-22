@@ -41,6 +41,8 @@ PADRAO = {
         'recusa_semanas': 8,
         'limites_max': 8,
         'pendencias_max': 8,
+        'decidir_no_aviso': 0,             # 5 = o aviso da semana leva até 5 itens "só você", numerados, para responder no
+                                           # chat ("zelador 1 sim, 2 não"); 0 = resumo da pauta com o link do painel
         'recorrencia': 'interna',          # 'interna' ou o caminho do agente-que-aprende
         'grupos': [],                      # [{nome, glob}] — FALHAS novos da semana de um grupo de projetos
         'relatorios': [],                  # [{nome, pasta}] — último .md de outro monitor; listas viram itens
