@@ -1,6 +1,7 @@
 """Vigia da madrugada: o que foi grave ou repetido nas últimas horas. Sem LLM.
 
-GRAVE: rotina com timer que falhou ou parou de rodar (ele aprende o ritmo de cada uma), falta de memória,
+GRAVE: rotina com timer que falhou ou perdeu o horário marcado (o calendário do systemd; sem calendário, o ritmo
+       que ele aprende de cada uma), falta de memória,
        disco no limite, mesmo erro N+ vezes.
 ATENÇÃO: serviço avulso que falhou, rotina que terminou mas escreveu erro, erro repetido menor, erros novos
          nos logs do cron, tarefa do cron sem atividade, linhas novas nos FALHAS/LIMITES, unidades em 'failed'.
@@ -148,8 +149,58 @@ def inicios_rotinas(dias=35):
     return out
 
 
+def _segundos(texto):
+    """Duração escrita pelo systemd ("1h 30min") em segundos; o que não entender vale 0."""
+    un = {'us': 1e-6, 'ms': 1e-3, 's': 1, 'min': 60, 'h': 3600, 'd': 86400, 'w': 604800, 'month': 2629800, 'y': 31557600}
+    return sum(float(n) * un[u] for n, u in re.findall(r'([\d.]+)(us|ms|month|min|s|h|d|w|y)\b', texto or ''))
+
+
+def agendas(timers):
+    """Por timer: os horários de calendário e a folga do sorteio (RandomizedDelaySec), como o systemd os guarda."""
+    out = {}
+    if not timers:
+        return out
+    saida = sh(['systemctl', '--user', 'show', '--no-pager', '-p', 'Id,TimersCalendar,RandomizedDelayUSec', *timers])
+    for bloco in saida.split('\n\n'):
+        nome, horarios, folga = None, [], 0
+        for l in bloco.splitlines():
+            chave, _, valor = l.partition('=')
+            if chave == 'Id':
+                nome = valor
+            elif chave == 'TimersCalendar':
+                horarios += re.findall(r'OnCalendar=(.+?) ; next_elapse', valor)
+            elif chave == 'RandomizedDelayUSec':
+                folga = _segundos(valor)
+        if nome:
+            out[nome] = {'horarios': horarios, 'folga': folga}
+    return out
+
+
+def proximo_previsto(horarios, depois):
+    """Primeiro horário marcado depois de `depois` (epoch); None se o systemd-analyze não souber dizer."""
+    achados = []
+    for h in horarios:
+        m = re.search(r'Next elapse:\s*\S+ (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
+                      sh(['systemd-analyze', 'calendar', '--iterations=1', f'--base-time=@{int(depois)}', h], 20))
+        if m:
+            achados.append(time.mktime(time.strptime(m.group(1), '%Y-%m-%d %H:%M:%S')))
+    return min(achados) if achados else None
+
+
+def rodando_agora(servicos):
+    """Serviços que estão no meio de uma execução: o timer não marca a próxima enquanto o serviço não termina."""
+    saida = sh(['systemctl', '--user', 'show', '--no-pager', '-p', 'Id,ActiveState', *servicos]) if servicos else ''
+    return {m.group(1) for b in saida.split('\n\n') if re.search(r'^ActiveState=(activating|active)$', b, re.M)
+            for m in [re.search(r'^Id=(\S+)$', b, re.M)] if m}
+
+
 def rotinas_paradas(estado, agora=None, inicios=None):
-    """Aponta o timer ativo que passou do maior intervalo normal dele. O ritmo vem do histórico da máquina."""
+    """Timers ativos que perderam o horário: (nome, segundos desde a última vez, ritmo, atraso, presa).
+
+    Com calendário (OnCalendar), vale o horário marcado: rotina de dia útil não é "parada" no fim de semana. Sem
+    calendário (de tanto em tanto tempo), vale o maior intervalo normal dela, pelo histórico da máquina; aí `ritmo`
+    vem preenchido e `atraso` não. `presa` = começou há mais de um dia e não terminou (o timer espera por ela).
+    """
     agora = agora or time.time()
     try:
         timers = json.loads(sh(['systemctl', '--user', 'list-timers', '--all', '--output=json', '--no-pager']) or '[]')
@@ -161,6 +212,8 @@ def rotinas_paradas(estado, agora=None, inicios=None):
         return []
     inicios = inicios_rotinas() if inicios is None else inicios
     hist, out = estado.setdefault('timers', {}), []
+    ag = agendas([t['unit'] for t in timers if t.get('unit') in ativos])
+    ocupados = rodando_agora([t['activates'] for t in timers if t.get('unit') in ativos and t.get('activates')])
     for t in timers:
         u, ultimo = t.get('unit'), (t.get('last') or 0) / 1e6
         if u not in ativos or not ultimo:
@@ -169,6 +222,14 @@ def rotinas_paradas(estado, agora=None, inicios=None):
         if not h or ultimo > h[-1] + 1:
             h.append(int(ultimo))
             del h[:-9]
+        a = ag.get(u) or {}
+        previsto = proximo_previsto(a['horarios'], ultimo) if a.get('horarios') else None
+        if previsto is not None:
+            atraso = agora - previsto - a['folga']
+            presa = t.get('activates') in ocupados
+            if atraso > 3600 and not (presa and agora - ultimo < 86400):
+                out.append((u.removesuffix('.timer'), agora - ultimo, None, atraso, presa))
+            continue
         vistos = []
         for x in sorted(inicios.get(t.get('activates'), [])):
             if not vistos or x - vistos[-1] > 60:
@@ -178,7 +239,7 @@ def rotinas_paradas(estado, agora=None, inicios=None):
             continue
         vaos = [b - a for a, b in zip(base, base[1:])]
         if agora - ultimo > max(vaos) + 3600:
-            out.append((u.removesuffix('.timer'), agora - ultimo, sorted(vaos)[len(vaos) // 2]))
+            out.append((u.removesuffix('.timer'), agora - ultimo, sorted(vaos)[len(vaos) // 2], None, False))
     return out
 
 
@@ -289,9 +350,13 @@ def rodar(cfg, horas=None, sem_aviso=False):
             continue
         nome = u.removesuffix('.service')
         marca(grave if u in ts else atencao, f"{'a rotina' if u in ts else 'a tarefa avulsa'} {nome} falhou {n}×", unidade=u)
-    for nome, atraso, ritmo in paradas:
-        marca(grave, f'a rotina {nome} parou de rodar: a última vez foi há {tempo(atraso)}, '
-                     f'e ela costuma rodar a cada {tempo(ritmo)}', unidade=f'{nome}.service')
+    for nome, desde, ritmo, atraso, presa in paradas:
+        if nome in c['ignorar']:
+            continue
+        marca(grave, f'a rotina {nome} está presa: começou há {tempo(desde)} e não terminou' if presa else
+                     f'a rotina {nome} parou de rodar: a última vez foi há {tempo(desde)}, ' +
+                     (f'e ela costuma rodar a cada {tempo(ritmo)}' if atraso is None else
+                      f'e o horário marcado passou há {tempo(atraso)}'), unidade=f'{nome}.service')
     for u, (n, ult) in sorted(saida.items(), key=lambda x: -x[1][0]):
         if u in ts and u not in falhas and u.removesuffix('.service') not in c['ignorar']:
             fim = f' — última: {ult[:110]}' if c['trechos'] else ''

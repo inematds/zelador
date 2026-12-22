@@ -175,6 +175,45 @@ class RotinaParada(Base):
         self.assertEqual(ruim[0][0], 'backup')
         self.assertEqual(fds, [])
 
+    def calendario(self, ultimo, agora, estado='inactive', folga='0', proximo='2026-12-21 08:00:00'):
+        """Timer de dia útil (sexta 17:50 → segunda 08:00), com as respostas que o systemd dá."""
+        def sh(cmd, timeout=120):
+            if '--output=json' in cmd:
+                return json.dumps([{'unit': 'oferta.timer', 'activates': 'oferta.service', 'last': int(ultimo * 1e6)}])
+            if 'list-unit-files' in cmd:
+                return 'oferta.timer enabled enabled\n'
+            if cmd[0] == 'systemd-analyze':
+                return f'  Next elapse: Mon {proximo} -03\n     (in UTC): Mon 2026-12-21 11:00:00 UTC\n'
+            if 'Id,ActiveState' in cmd:
+                return f'Id=oferta.service\nActiveState={estado}\n'
+            if 'show' in cmd:
+                return ('Id=oferta.timer\nRandomizedDelayUSec=' + folga + '\nTimersCalendar={ OnCalendar=Mon..Fri *-*-* '
+                        '08..17:00/10:00 ; next_elapse=Mon 2026-12-21 08:00:00 -03 }\n')
+            return ''
+        ritmo = [ultimo - n * 3600 for n in (4, 3, 2, 1, 0)]  # o ritmo diria "a cada 1 hora"
+        with mock.patch('zelador.noite.sh', side_effect=sh):
+            return noite.rotinas_paradas({}, agora, {'oferta.service': ritmo})
+
+    def test_com_calendario_vale_o_horario_marcado(self):
+        h = lambda s: dt.datetime.strptime(s, '%Y-%m-%d %H:%M').timestamp()
+        sexta = h('2026-12-18 17:50')
+        self.assertEqual(self.calendario(sexta, h('2026-12-20 04:20')), [])             # domingo: não é dia dela
+        self.assertEqual(self.calendario(sexta, h('2026-12-21 08:30')), [])             # atrasou menos de uma hora
+        parou = self.calendario(sexta, h('2026-12-21 12:00'))
+        self.assertEqual((parou[0][0], round(parou[0][3] / 3600), parou[0][4]), ('oferta', 4, False))
+        self.assertEqual(self.calendario(sexta, h('2026-12-21 12:00'), folga='4h'), [])  # dentro do sorteio de atraso
+
+    def test_rodando_agora_nao_e_parada_mas_presa_ha_dias_e(self):
+        h = lambda s: dt.datetime.strptime(s, '%Y-%m-%d %H:%M').timestamp()
+        ini = h('2026-12-21 08:00')
+        prox = '2026-12-21 08:30:00'
+        self.assertEqual(self.calendario(ini, h('2026-12-21 12:00'), 'activating', proximo=prox), [])
+        presa = self.calendario(ini, h('2026-12-23 12:00'), 'activating', proximo=prox)
+        self.assertTrue(presa[0][4])
+
+    def test_duracao_do_systemd(self):
+        self.assertEqual([noite._segundos(x) for x in ('4min', '1h 30min', '0', '', '500ms')], [240, 5400, 0, 0, 0.5])
+
     def test_rotina_que_termina_bem_mas_escreveu_erro_aparece(self):
         msgs = []
         vazio = (collections.Counter(), collections.Counter(), {}, [], True, {'backup.service': (2, 'ERRO ao copiar')})
