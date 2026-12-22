@@ -71,14 +71,19 @@ def texto(cfg, lista):
     exemplo = ', '.join(f"{i['n']} {p}" for i, p in zip(lista['itens'], ('sim', 'não', 'depois')))
     linhas += ['', f'Responda assim: zelador {exemplo}',
                'Sem resposta, nada é feito e elas voltam na próxima semana.']
-    if lista['de_fora']:
+    if lista.get('de_fora'):
         linhas.append(f"Outras {lista['de_fora']} estão no painel: {config.link_painel(cfg)}")
     return '\n'.join(linhas)
 
 
 def interpretar(resposta, numeros, todos=None):
-    """({número: decisão}, [o que não deu para entender]). `todos` = os números da lista mais nova (o "todos" vale para ela).
-    Número com dúvida ou com duas respostas diferentes não é gravado."""
+    """({número: decisão}, [o que não deu para entender])."""
+    return _ler(resposta, numeros, todos)[:2]
+
+
+def _ler(resposta, numeros, todos=None):
+    """Como `interpretar`, mais o conjunto de números em dúvida. `todos` = os números da lista mais nova (o "todos" vale
+    para ela). Número com dúvida ou com duas respostas diferentes não é gravado."""
     todos = numeros if todos is None else todos
     t = ''.join(c for c in unicodedata.normalize('NFD', resposta.lower()) if not unicodedata.combining(c))
     t = re.sub(r'^\s*/?zelador\b[\s:,]*', '', t)
@@ -94,6 +99,7 @@ def interpretar(resposta, numeros, todos=None):
         m = re.fullmatch(rf'(tod[oa]s|tudo|\d+(?:\s+\d+)*)?\s*[:=-]?\s*({ops})', parte)
         if not m or (not m.group(1) and not espera and len(todos) != 1):
             nao += [f'item {n} sem decisão' for n in espera] + [parte]
+            duvida |= set(espera)
             espera = []  # "1, talvez, 2 sim": o 1 ficou em dúvida, não vai de carona no sim do 2
             duvida |= {int(x) for x in re.findall(r'\d+', parte)}  # "1 sim, 1 não sei": o 1 também não vale
             continue
@@ -108,7 +114,8 @@ def interpretar(resposta, numeros, todos=None):
                 out[n] = PALAVRAS[m.group(2)]
         espera = []
     nao += [f'item {n} sem decisão' for n in espera] + [f'item {n} com duas respostas diferentes' for n in sorted(conflito)]
-    return {n: d for n, d in out.items() if n not in conflito | duvida}, nao
+    duvida |= conflito | set(espera)
+    return {n: d for n, d in out.items() if n not in duvida}, nao, duvida
 
 
 def aplicar(cfg, resposta):
@@ -120,7 +127,9 @@ def aplicar(cfg, resposta):
     ultima = [i['n'] for i in guardado['listas'][-1]['itens']]
     dec = painel.ler(config.dados(cfg) / 'decisoes.json', {})
     semana = painel.pauta_atual(cfg)['semana']
-    decisoes, nao = interpretar(resposta, list(itens), ultima)
+    decisoes, nao, duvida = _ler(resposta, list(itens), ultima)
+    incertos = {itens[n]['id'] for n in duvida if n in itens}  # a dúvida num número vale para o item em qualquer semana
+    decisoes = {n: d for n, d in decisoes.items() if itens[n]['id'] not in incertos}
     por_id = {}
     for n, d in decisoes.items():  # o mesmo item pode ter um número em cada semana
         por_id.setdefault(itens[n]['id'], {})[n] = d
@@ -139,7 +148,8 @@ def aplicar(cfg, resposta):
         elif ja.get('decisao') == d and ja.get('semana') == semana:
             i['decisao'] = d
             linhas.append(f'{n}. já estava assim ({NOMES[d]}): {titulo}')
-        elif painel.decidir(cfg, {'id': i['id'], 'decisao': d, 'nota': ja.get('nota', ''), 'via': 'chat'}):
+        elif painel.decidir(cfg, {'id': i['id'], 'decisao': d, 'nota': ja.get('nota', ''),
+                                  'via': ja.get('via', 'painel') if ja.get('decisao') == d else 'chat'}):
             i['decisao'], gravou = d, True
             linhas.append(f'{n}. {NOMES[d]}: {titulo}')
         else:

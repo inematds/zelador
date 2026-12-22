@@ -90,6 +90,8 @@ class Decidir(unittest.TestCase):
         self.assertEqual(i('1, talvez, 2 sim'), ({2: 'aprovar'}, ['item 1 sem decisão', 'talvez']))
         self.assertEqual(i('1 não, 1 sim'), ({}, ['item 1 com duas respostas diferentes']))
         self.assertEqual(i('1 sim, 1 talvez')[0], {})
+        self.assertEqual(i('1 sim, 1, talvez')[0], {})
+        self.assertEqual(i('1 sim, 2 não, 1')[0], {2: 'recusar'})
         self.assertEqual(i('1 sim, 1 não sei, 2 não')[0], {2: 'recusar'})
         decidir.montar(self.cfg)
         self.assertIn('Nada foi gravado', decidir.aplicar(self.cfg, 'qual é o 1?'))
@@ -139,12 +141,18 @@ class Decidir(unittest.TestCase):
         painel.decidir(self.cfg, {'id': lista['itens'][1]['id'], 'decisao': 'recusar', 'nota': 'confirmei no painel'})
         decidir.aplicar(self.cfg, '2 sim')                                     # confirmado no painel: o chat não passa por cima
         self.assertEqual(self.decisoes()['b'], 'recusar')
+        self.gravar('2026-12-28')                                              # semana seguinte: repetir no chat não muda o dono
+        decidir.aplicar(self.cfg, '2 não')
+        decidir.aplicar(self.cfg, '2 sim')
+        self.assertEqual(self.decisoes()['b'], 'recusar')
 
     def test_mesmo_item_com_dois_numeros_e_respostas_diferentes_nao_grava(self):
         decidir.montar(self.cfg)
         self.gravar('2026-12-28')
         self.assertEqual(decidir.montar(self.cfg)['itens'][0]['titulo'][-1], 'd')   # o item 1 voltou como 6
         self.assertIn('itens 1 e 6 são o mesmo', decidir.aplicar(self.cfg, '1 não, 6 sim'))
+        decidir.aplicar(self.cfg, '1 não, 1 sim, 6 sim')
+        decidir.aplicar(self.cfg, '1 talvez, 6 sim')
         self.assertFalse((config.dados(self.cfg) / 'decisoes.json').exists())
         self.assertIn('Anotado', decidir.aplicar(self.cfg, '1 sim, 6 sim'))
 
@@ -152,6 +160,8 @@ class Decidir(unittest.TestCase):
         arq = config.dados(self.cfg) / 'decidir.json'
         arq.write_text(json.dumps({'semana': '2026-12-14', 'itens': [{'n': 250, 'id': 'velho', 'titulo': 'x', 'resumo': ''}]}))
         self.assertEqual(decidir.montar(self.cfg)['itens'][0]['n'], 251)
+        velha = {'semana': SEM, 'itens': [{'n': 3, 'id': 'velho', 'titulo': 'x', 'resumo': ''}]}
+        self.assertIn('3. x', decidir.texto(self.cfg, velha))
         self.assertIn('já tinha saído da pauta', decidir.aplicar(self.cfg, '250 sim'))
 
     def test_consertado_com_pergunta_continua_na_lista(self):
