@@ -271,7 +271,7 @@ def fechar(cfg, itens, hoje):
     # Fechado que a pauta nem lista mais (saiu dos primeiros grupos), mas o erro voltou com outro nome e ninguém o representa
     from . import pauta  # import local: pauta importa este módulo
     atuais = {i['id'] for i in itens}
-    textos = [recorrencia.texto_do_item(i) for i in itens if i.get('fonte') == 'falhas que voltam']
+    textos = [recorrencia.texto_do_item(i) for i in mantidos if i.get('fonte') == 'falhas que voltam']  # só o que ficou aberto
     for k, f in fech.items():
         if f.get('fonte') != 'falhas que voltam' or f.get('reaberto') or k in atuais:
             continue

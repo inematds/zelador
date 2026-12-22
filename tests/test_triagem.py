@@ -61,7 +61,10 @@ class Regras(unittest.TestCase):
 
     def test_nome_que_todo_projeto_tem_so_vale_com_a_pasta(self):
         r = triagem.recorrencia
-        self.assertFalse(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py caiu sem memória ao abrir'))
+        self.assertTrue(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py caiu sem memória ao abrir'))
+        self.assertFalse(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py sem botão de salvar na tela ao abrir'))
+        self.assertTrue(r.mesmo_erro('catalogo.json duplicou produtos', 'catalogo.json produtos duplicados'))
+        self.assertFalse(r.mesmo_erro('catalogo.json duplicou produtos', 'catalogo.json sem o campo preço'))
         self.assertTrue(r.mesmo_erro('api/app.py caiu sem memória ao abrir', '~/x/api/app.py caiu sem memória de novo ao abrir'))
         self.assertFalse(r.mesmo_erro('api/app.py caiu sem memória ao abrir', 'web/app.py caiu sem memória ao abrir'))
 
@@ -169,6 +172,29 @@ class NaPauta(unittest.TestCase):
         triagem.aplicar(self.cfg, novo, HOJE + dt.timedelta(days=14))
         self.assertEqual(len(novo), 1)
         self.assertEqual(novo[0]['faixa'], 'investiga')
+
+
+class ReabreFechado(NaPauta):
+    ANTIGO = {'quando': '2026-11-30', 'fonte': 'falhas que voltam', 'titulo': 'catalogo.json regravado com indentação reformatou tudo',
+              'ultima': '2026-11-05', 'evidencia': ['2026-11-05 · catalogo.json regravado com indentação'], 'motivo': 'x'}
+    NOVO = {'arquivo': '/x/loja/FALHAS.md', 'linha': 3, 'dia': dt.date(2026, 12, 20),
+            'texto': 'publicação da loja: catalogo.json regravado com indentação, a trava viu que reformatou o arquivo'}
+
+    def fechar(self, *itens):
+        (config.dados(self.cfg) / 'fechados.json').write_text(json.dumps({'velho': dict(self.ANTIGO)}))
+        with mock.patch('zelador.recorrencia.todos', return_value=[self.NOVO]):
+            return triagem.fechar(self.cfg, list(itens), HOJE)
+
+    def test_fechado_que_saiu_da_pauta_reabre(self):
+        mantidos, _, reabertos = self.fechar()
+        self.assertEqual([i['id'] for i in reabertos], ['velho'])
+        self.assertIn('voltou com outro nome em 2026-12-20', mantidos[0]['motivo_faixa'])
+
+    def test_so_deixa_de_reabrir_se_outro_item_aberto_ja_representa(self):
+        novo = it('falhas que voltam', self.NOVO['texto'], vezes=4)
+        self.assertEqual(self.fechar({**novo, 'faixa': 'conserta', 'motivo_faixa': 'm'})[2], [])
+        mantidos, fechados, reabertos = self.fechar({**novo, 'faixa': 'fecha', 'motivo_faixa': 'm'})
+        self.assertEqual((len(fechados), [i['id'] for i in reabertos]), (1, ['velho']))
 
 
 if __name__ == '__main__':
