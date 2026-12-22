@@ -189,12 +189,13 @@ def proximo_previsto(horarios, depois):
 
 def rodando_agora(servicos):
     """{serviço: estado} dos que estão no meio de uma execução: o timer não marca a próxima enquanto não terminam.
-    'activating' = tarefa em andamento; 'active' também pode ser um programa que fica no ar de propósito."""
-    saida = sh(['systemctl', '--user', 'show', '--no-pager', '-p', 'Id,ActiveState', *servicos]) if servicos else ''
+    'activating' = tarefa em andamento; 'active' também pode ser um programa que fica no ar de propósito. Serviço que
+    já terminou e só segue marcado como ativo (exited) não conta."""
+    saida = sh(['systemctl', '--user', 'show', '--no-pager', '-p', 'Id,ActiveState,SubState', *servicos]) if servicos else ''
     out = {}
     for b in saida.split('\n\n'):
         nome, estado = re.search(r'^Id=(\S+)$', b, re.M), re.search(r'^ActiveState=(activating|active)$', b, re.M)
-        if nome and estado:
+        if nome and estado and not re.search(r'^SubState=exited$', b, re.M):
             out[nome.group(1)] = estado.group(1)
     return out
 
@@ -230,7 +231,9 @@ def rotinas_paradas(estado, agora=None, inicios=None):
         ocupado = ocupados.get(t.get('activates'))
         if ocupado and agora - ultimo < 86400:
             continue  # ainda está trabalhando
-        if ocupado == 'activating':  # tarefa que não termina, mesmo que o próximo horário (semanal) ainda não tenha chegado
+        # tarefa que não termina, mesmo que o próximo horário (semanal) ainda não tenha chegado. Serviço comum ('active')
+        # só entra se o histórico mostra que ele costuma terminar: o timer já o começou pelo menos 3 vezes
+        if ocupado == 'activating' or (ocupado and len(inicios.get(t.get('activates'), [])) >= 3):
             out.append((u.removesuffix('.timer'), agora - ultimo, None, agora - ultimo, True))
             continue
         a = ag.get(u) or {}

@@ -176,7 +176,7 @@ class RotinaParada(Base):
         self.assertEqual(ruim[0][0], 'backup')
         self.assertEqual(fds, [])
 
-    def calendario(self, ultimo, agora, estado='inactive', folga='0', proximo='2026-12-21 08:00:00'):
+    def calendario(self, ultimo, agora, estado='inactive', folga='0', proximo='2026-12-21 08:00:00', ritmo=None):
         """Timer de dia útil (sexta 17:50 → segunda 08:00), com as respostas que o systemd dá."""
         def sh(cmd, timeout=120):
             if '--output=json' in cmd:
@@ -185,13 +185,13 @@ class RotinaParada(Base):
                 return 'oferta.timer enabled enabled\n'
             if cmd[0] == 'systemd-analyze':
                 return f'  Next elapse: Mon {proximo} -03\n     (in UTC): Mon 2026-12-21 11:00:00 UTC\n'
-            if 'Id,ActiveState' in cmd:
+            if any('ActiveState' in x for x in cmd):
                 return f'Id=oferta.service\nActiveState={estado}\n'
             if 'show' in cmd:
                 return ('Id=oferta.timer\nRandomizedDelayUSec=' + folga + '\nTimersCalendar={ OnCalendar=Mon..Fri *-*-* '
                         '08..17:00/10:00 ; next_elapse=Mon 2026-12-21 08:00:00 -03 }\n')
             return ''
-        ritmo = [ultimo - n * 3600 for n in (4, 3, 2, 1, 0)]  # o ritmo diria "a cada 1 hora"
+        ritmo = ritmo or [ultimo - n * 3600 for n in (4, 3, 2, 1, 0)]  # o ritmo diria "a cada 1 hora"
         with mock.patch('zelador.noite.sh', side_effect=sh):
             return noite.rotinas_paradas({}, agora, {'oferta.service': ritmo})
 
@@ -217,7 +217,9 @@ class RotinaParada(Base):
         ini = h('2026-12-21 08:00')
         semana = '2026-12-28 08:00:00'
         self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'activating', proximo=semana)[0][4])
-        self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana), [])   # programa que fica no ar
+        self.assertTrue(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana)[0][4])       # costuma terminar
+        self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active', proximo=semana, ritmo=[ini]), [])  # fica no ar
+        self.assertEqual(self.calendario(ini, h('2026-12-22 11:00'), 'active\nSubState=exited', proximo=semana), [])
 
     def test_sem_calendario_mas_ainda_rodando_nao_e_parada(self):
         agora = time.time()
@@ -226,7 +228,7 @@ class RotinaParada(Base):
                 return json.dumps([{'unit': 'a.timer', 'activates': 'a.service', 'last': int((agora - 11000) * 1e6)}])
             if 'list-unit-files' in cmd:
                 return 'a.timer enabled enabled\n'
-            return 'Id=a.service\nActiveState=activating\n' if 'Id,ActiveState' in cmd else ''
+            return 'Id=a.service\nActiveState=activating\n' if any('ActiveState' in x for x in cmd) else ''
         ritmo = {'a.service': [agora - 11000 - n * 3600 for n in (4, 3, 2, 1, 0)]}
         with mock.patch('zelador.noite.sh', side_effect=sh):
             self.assertEqual(noite.rotinas_paradas({}, agora, ritmo), [])
