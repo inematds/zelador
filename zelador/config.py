@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.9.2'
+VERSAO = '1.10.2'
 
 PADRAO = {
     'geral': {

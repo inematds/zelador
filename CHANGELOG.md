@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.2 — 2026-12-22
+
+- **Decidir pelo chat** (`zelador decidir`, `pauta.decidir_no_aviso = 5`): a mensagem da semana traz até 5 itens que só você decide, numerados, e a resposta "1 sim, 2 não, 3 depois" vai para o mesmo lugar do painel. Os números não se repetem de uma semana para a outra; resposta com dúvida ou contraditória não é gravada; decisão tomada no painel não é trocada pelo chat.
+- **Triagem não fecha falha que voltou com outro nome**: o mesmo arquivo citado e palavras parecidas contam como a mesma falha, na hora de fechar, na prova pelo histórico e para reabrir (inclusive o que a pauta não lista mais). Nos dados de quem usa: 3 de 10 fechamentos errados viraram 0.
+- **"Parou de rodar" pelo horário marcado** no systemd (`OnCalendar`, com a folga do sorteio); sem calendário, segue o ritmo do histórico. Rotina que ainda está trabalhando não é parada; tarefa que não termina há mais de um dia tem aviso próprio. 28 avisos falsos em 35 noites viraram 0.
+- **Agente de conserto**: a mudança reprovada fica guardada e a próxima tentativa parte dela; itens com a mesma causa vão numa chamada só; começa pelo que mais se repetiu em 14 dias; conserto que fica em arquivo proibido sobe para você sem gastar chamada; não leva mais arquivos `.pyc` dos testes no commit; item que voltou e foi consertado de novo sai da pauta.
+- **Menos mensagens** (opcional): `noite.avisar = "relevante"` (uma vez por problema: crítico na hora, o resto se persistir por duas noites) e `conserto.avisar = "precisa"`. Os padrões não mudaram.
+
 ## 1.9.2 — 2026-12-18
 
 - **Fase 3: o agente conserta** (`zelador consertar`, `[conserto]`, timer todo dia 05:30 e segunda 08:30). Até `max_por_rodada` itens das faixas "conserta" e "investiga", teto de `max_por_semana` chamadas. Cada tentativa numa cópia separada (git worktree, ramo `zelador/<id>`): a pasta da pessoa não é tocada. O agente grava `ZELADOR-RESULTADO.json` (feito, resumo, pergunta ao dono). Conferência sem IA: há mudança, nada apagado, nenhum arquivo proibido (segredos, chaves, workflows, ganchos, bancos), diff até `max_linhas`, .py/.json/.sh válidos; testes do projeto com "não piorar" (anota o que já falhava; nenhum teste passando ou testes que não rodam = não mexe); revisor independente obrigatório (sem revisor, nada é aplicado). Aprovado: commit, rebase se o projeto andou, avanço rápido sem conflito, sem push; o item vai para `fechados.json` e reabre se voltar. O agente fez a parte dele e deixou uma decisão: aplica e a pergunta sobe. Falhou `max_tentativas` vezes ou precisa do dono: sobe para "só você" com o motivo. Sem cota (saída 75): adia sem contar. Relatório em `<dados>/consertos/` com o comando de voltar atrás; aviso só quando algo foi tentado.
