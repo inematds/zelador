@@ -62,6 +62,8 @@ class Regras(unittest.TestCase):
     def test_nome_que_todo_projeto_tem_so_vale_com_a_pasta(self):
         r = triagem.recorrencia
         self.assertTrue(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py caiu sem memória ao abrir'))
+        self.assertTrue(r.mesmo_erro('app.py travou', 'app.py travou'))
+        self.assertFalse(r.mesmo_erro('app.py travou', 'app.py lento'))
         self.assertFalse(r.mesmo_erro('app.py caiu sem memória ao abrir', 'app.py sem botão de salvar na tela ao abrir'))
         self.assertTrue(r.mesmo_erro('catalogo.json duplicou produtos', 'catalogo.json produtos duplicados'))
         self.assertFalse(r.mesmo_erro('catalogo.json duplicou produtos', 'catalogo.json sem o campo preço'))
