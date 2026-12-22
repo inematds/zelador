@@ -14,8 +14,9 @@ Cada tentativa, para um item por vez:
      Volta atrás com `git revert <commit>`. O item sai da pauta e reabre sozinho se acontecer de novo.
 Falhou: guarda a mudança reprovada; a próxima tentativa parte dela e corrige só os defeitos apontados. Depois de
 `max_tentativas`, o item sobe para a pessoa ("só você"); conserto que fica em arquivo proibido sobe na hora.
-Ordem: primeiro o que já tem uma mudança quase pronta, depois o que mais se repetiu nos últimos 14 dias. Itens do mesmo
-projeto com a mesma causa (escritos com outras palavras) vão juntos numa tentativa só.
+Ordem: primeiro o que mais se repetiu nos últimos 14 dias; no empate, o que já tem uma mudança quase pronta. Itens do
+mesmo projeto com a mesma causa (escritos com outras palavras) vão juntos numa tentativa só, e saem da pauta juntos os
+que o agente e o revisor confirmarem.
 Tetos: itens por rodada, chamadas por semana, tempo por chamada.
 """
 import datetime as dt
@@ -51,7 +52,8 @@ Regras duras:
 
 Ao terminar, grave na raiz da pasta atual o arquivo {resultado} com:
 {{"feito": true ou false, "resumo": "o que você mudou e por quê, em 2 a 4 frases simples",
-  "precisa_do_dono": true ou false, "pergunta": "a pergunta exata para o dono, se precisa_do_dono"}}
+  "precisa_do_dono": true ou false, "pergunta": "a pergunta exata para o dono, se precisa_do_dono",
+  "nao_cobertos": ["código entre colchetes de cada problema listado que a sua correção NÃO resolve"]}}
 {anterior}
 === PROBLEMA ===
 {problema}
@@ -121,8 +123,10 @@ def _proibido(nome, c):
 
 def _so_em_proibido(it, c):
     """Arquivo proibido quando o conserto sugerido só cita arquivos em que o agente não pode mexer; senão, None."""
-    txt = f"{it.get('proposta_simples') or ''} {(it.get('explicacao') or {}).get('conserto') or ''}"
-    citados = recorrencia.ARQUIVO_CITADO.findall(txt) + re.findall(r'(?<![\w/])\.env\b', txt)
+    txt = ' '.join(str(x or '') for x in (it.get('proposta'), it.get('proposta_simples'), (it.get('explicacao') or {}).get('conserto')))
+    palavras = [p.rstrip('.:!?') for p in re.split(r'[\s,;()\[\]{}"\'`«»“”]+', txt)]
+    parece = [p for p in palavras if '/' in p or p.startswith('id_rsa') or re.search(r'\.[A-Za-z]\w{0,8}$', p)]
+    citados = [p for p in parece if recorrencia.ARQUIVO_CITADO.fullmatch(p) or _proibido(p, c)]
     return citados[0] if citados and all(_proibido(a, c) for a in citados) else None
 
 
@@ -135,10 +139,12 @@ def mesma_causa(cfg, a, b):
 
 
 def recentes(regs, it, hoje, dias=14):
-    """Quantas vezes o erro apareceu nos últimos dias, com este nome ou com outro."""
-    de, texto = hoje - dt.timedelta(days=dias), recorrencia.texto_do_item(it)
+    """Quantas vezes o erro apareceu nos últimos dias, com este nome ou com outro. A evidência guarda só as primeiras
+    linhas; `consertos` tem a data de todas as ocorrências do grupo. Vale a maior conta (somar contaria em dobro)."""
+    de, texto = hoje - dt.timedelta(days=dias - 1), recorrencia.texto_do_item(it)
     datas = [re.search(r'\d{4}-\d{2}-\d{2}', str(e)) for e in it.get('evidencia', [])]
     return max(sum(1 for d in datas if d and d.group(0) >= f'{de:%F}'),
+               sum(1 for x in it.get('consertos') or [] if str(x.get('data') or '') >= f'{de:%F}'),
                sum(1 for r in regs if r.get('dia') and r['dia'] >= de and recorrencia.mesmo_erro(r['texto'], texto)))
 
 
@@ -187,8 +193,8 @@ def _problema(cfg, it, irmaos=()):
         partes.append(f"Conserto sugerido (outra IA, sem garantia): {ex['conserto']}")
     partes.append('Evidência:\n' + '\n'.join(f'- {e}' for e in it.get('evidencia', [])[:10]))
     for o in list(irmaos)[:5]:
-        partes.append('O mesmo problema, anotado com outras palavras (a correção deve cobrir também; se for outro assunto, '
-                      f"ignore): {o['titulo']}\n" + '\n'.join(f'- {e}' for e in o.get('evidencia', [])[:4]))
+        partes.append(f"[{o['id']}] O mesmo problema, anotado com outras palavras (a correção deve cobrir também): "
+                      f"{o['titulo']}\n" + '\n'.join(f'- {e}' for e in o.get('evidencia', [])[:4]))
     reg = pauta.registros_do_item(cfg, it)
     if reg:
         partes.append('Fim do registro da rotina (senhas ocultadas):\n' + reg)
@@ -375,11 +381,13 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
             return reg
         reg.update(resultado='consertado', commit=commit, reverter=f'git -C {pasta} revert {commit[:10]}')
         e['consertado'] = {'quando': _agora(), 'commit': commit, 'projeto': str(pasta)}
+        fora = {str(x).strip('[] ') for x in res.get('nao_cobertos') or []}
+        irmaos = [o for o in irmaos if o['id'] not in fora]
         for o in irmaos:
             estado.setdefault(o['id'], {'titulo': o['titulo'][:200], 'fonte': o['fonte'], 'tentativas': []})['consertado'] = \
                 {**e['consertado'], 'junto_de': it['id']}
         if irmaos:
-            reg['junto'] = [o['titulo'][:100] for o in irmaos]
+            reg['junto'], reg['junto_ids'] = [o['titulo'][:100] for o in irmaos], [o['id'] for o in irmaos]
         if pergunta:
             e['subiu'] = {'quando': _agora(), 'motivo': f"consertei a parte do projeto (commit {commit[:10]}); "
                                                          f"falta você decidir: {pergunta}"}
@@ -401,17 +409,23 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
                               'motivo': f"o agente tentou {falhas}× e não conseguiu — último motivo: {reg['motivo']}"[:600]}
 
 
+def _resolvido(e, f):
+    """Já consertado, e não voltou depois disso."""
+    return bool(e.get('consertado')) and e['consertado']['quando'][:10] >= ((f or {}).get('reaberto') or '')
+
+
 def candidatos(cfg, pauta_json, estado, hoje=None):
     c = cfg['conserto']
     hoje, regs = hoje or dt.date.today(), recorrencia.todos(cfg)
     ordem = {'alta': 0, 'média': 1, 'baixa': 2}
     out = []
+    fech = acompanhar.ler(config.dados(cfg) / 'fechados.json', {})
     subiram = [i for i in pauta_json.get('itens', []) if (estado.get(i['id']) or {}).get('subiu')]
     for it in pauta_json.get('itens', []):
         if it.get('faixa') not in c['faixas']:
             continue
         e = estado.get(it['id']) or {}
-        if e.get('subiu') or e.get('consertado') or e.get('sem_repo'):
+        if e.get('subiu') or e.get('sem_repo') or _resolvido(e, fech.get(it['id'])):
             continue
         if any(t.get('resultado') == 'pronto_no_ramo' for t in e.get('tentativas', [])):
             continue
@@ -422,7 +436,7 @@ def candidatos(cfg, pauta_json, estado, hoje=None):
             continue
         out.append(it)
     vezes = {i['id']: recentes(regs, i, hoje) for i in out}
-    out.sort(key=lambda i: (0 if _com_patch(estado.get(i['id']) or {}) else 1, -vezes[i['id']], ordem.get(i['gravidade'], 3),
+    out.sort(key=lambda i: (-vezes[i['id']], 0 if _com_patch(estado.get(i['id']) or {}) else 1, ordem.get(i['gravidade'], 3),
                             0 if i.get('faixa') == 'conserta' else 1))
     return out
 
@@ -459,11 +473,11 @@ def _rodar(cfg, maximo, simular, hoje, avisar_fim):
                              (' (continua a tentativa anterior)' if _com_patch(estado.get(i['id']) or {}) else '') +
                              (f' (+{n} com a mesma causa)' if (n := sum(mesma_causa(cfg, i, o) for o in cands if o is not i)) else '')
                              for i in cands[:max(vagas, 5)]]}
-    feitos = []
+    feitos, vistos = [], set()
     for it in cands:
         if len([f for f in feitos if f['resultado'] not in ('pulado', 'adiado')]) >= vagas:
             break
-        if (estado.get(it['id']) or {}).get('consertado'):  # foi junto com outro de mesma causa nesta rodada
+        if it['id'] in vistos:  # a causa já teve a vez dela nesta rodada
             continue
         preso = _so_em_proibido(it, c)
         if preso:
@@ -472,8 +486,11 @@ def _rodar(cfg, maximo, simular, hoje, avisar_fim):
                 {'quando': _agora(), 'motivo': motivo}
             feitos.append({'id': it['id'], 'titulo': it['titulo'][:100], 'resultado': 'pulado', 'motivo': motivo})
             continue
-        reg = tentar(cfg, it, estado, hoje, [o for o in cands if o is not it and not (estado.get(o['id']) or {}).get('consertado')
-                                             and mesma_causa(cfg, it, o)])
+        grupo = [it] + [o for o in cands if o is not it and o['id'] not in vistos and mesma_causa(cfg, it, o)]
+        vistos |= {o['id'] for o in grupo}
+        # quem já foi tentado responde pelo grupo: a causa tem uma conta só de tentativas e uma só mudança guardada
+        it = max(grupo, key=lambda o: sum(t.get('resultado') == 'falhou' for t in (estado.get(o['id']) or {}).get('tentativas', [])))
+        reg = tentar(cfg, it, estado, hoje, [o for o in grupo if o is not it][:5])
         if reg.get('resultado') == 'adiado':
             feitos.append({'id': it['id'], 'titulo': it['titulo'][:100], **reg})
             break
@@ -543,11 +560,13 @@ def ajustar_triagem(cfg, itens):
         e = estado.get(it['id']) or {}
         if e.get('subiu'):
             it['faixa'], it['motivo_faixa'] = 'voce', e['subiu']['motivo']
-        elif e.get('consertado') and it['id'] not in fech:
-            fech[it['id']] = {'quando': e['consertado']['quando'][:10], 'fonte': it['fonte'],
+        elif _resolvido(e, fech.get(it['id'])) and (it['id'] not in fech or fech[it['id']].get('reaberto')):
+            voltas = (fech.get(it['id']) or {}).get('vezes_reaberto')
+            fech[it['id']] = {**({'vezes_reaberto': voltas} if voltas else {}),
+                              'quando': e['consertado']['quando'][:10], 'fonte': it['fonte'],
                               'titulo': it['titulo'][:200], 'ultima': acompanhar.ultima_ocorrencia(it),
                               'evidencia': [str(x) for x in it.get('evidencia', [])][:30],
-                              'motivo': f"consertado pelo agente (commit {e['consertado']['commit'][:10]})"}
+                              'motivo': f"consertado {e['consertado'].get('por', 'pelo agente')} (commit {e['consertado']['commit'][:10]})"}
             it['faixa'], it['motivo_faixa'] = 'fecha', fech[it['id']]['motivo']
             it['consertado'] = True
             mudou = True

@@ -44,6 +44,7 @@ elif modo == 'cota':
     sys.exit(75)
 else:
     res = {'feito': False, 'resumo': 'não achei a causa'}
+res['nao_cobertos'] = [x for x in os.environ.get('NAO_COBERTOS', '').split(',') if x]
 open('ZELADOR-RESULTADO.json', 'w').write(json.dumps(res))
 '''
 
@@ -194,6 +195,26 @@ class Conserto(unittest.TestCase):
         conserto.ajustar_triagem(self.cfg, itens)
         self.assertEqual([i['faixa'] for i in itens], ['fecha', 'fecha', 'conserta'])
 
+    def test_consertado_que_voltou_e_tentado_e_depois_sai_de_novo(self):
+        self.rodar('conserta')
+        itens = [dict(self.item)]
+        conserto.ajustar_triagem(self.cfg, itens)
+        arq = config.dados(self.cfg) / 'fechados.json'
+        f = json.loads(arq.read_text())
+        self.assertEqual(self.rodar('conserta')['feito'], [])                    # consertado: não tenta de novo
+        f[self.item['id']].update(reaberto='2027-01-04', vezes_reaberto=1)       # voltou numa pauta depois do conserto
+        arq.write_text(json.dumps(f))
+        r = self.rodar('completa')
+        self.assertEqual(r['feito'][0]['resultado'], 'consertado', r)
+        e = self.estado()
+        e[self.item['id']]['consertado']['quando'] = '2027-01-04T09:00'
+        (config.dados(self.cfg) / 'consertos.json').write_text(json.dumps(e))
+        itens = [dict(self.item)]
+        conserto.ajustar_triagem(self.cfg, itens)
+        self.assertEqual(itens[0]['faixa'], 'fecha')                             # e sai da pauta outra vez
+        f = json.loads(arq.read_text())[self.item['id']]
+        self.assertEqual((f.get('reaberto'), f['vezes_reaberto']), (None, 1))
+
     def test_causa_que_ja_subiu_nao_e_tentada_com_outro_nome(self):
         a = self.outro('caixa.py soma errada no caixa da loja', ['caixa.py soma errada no caixa'])
         b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['soma errada no caixa'])
@@ -213,14 +234,53 @@ class Conserto(unittest.TestCase):
         j = self.outro('python no lugar de python3', ['x'], explicacao={'conserto': 'ganchos-loja.json e baixar.py'})
         self.assertIsNone(conserto._so_em_proibido(j, self.cfg['conserto']))
 
-    def test_ordem_quase_pronto_depois_o_que_mais_se_repete(self):
+    def test_a_mesma_causa_gasta_uma_chamada_por_rodada_e_uma_conta_de_tentativas(self):
+        a = self.outro('caixa.py soma errada no caixa da loja', ['2026-12-20 · x', '2026-12-19 · x'])
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['2026-12-18 · x'])
+        self.pauta(a, b)
+        self.assertEqual(len(self.rodar('nada')['feito']), 1)
+        self.assertEqual((self.home / 'agente.log').read_text().count('\n'), 1)
+        a['evidencia'] = []                                                   # agora o outro é o que mais se repete
+        self.pauta(a, b)
+        self.rodar('nada')
+        e = self.estado()
+        self.assertIn('2×', e[a['id']]['subiu']['motivo'])
+        self.assertNotIn(b['id'], e)
+        self.assertEqual(self.rodar('conserta')['feito'], [])                 # a causa inteira está com a pessoa
+
+    def test_so_sai_da_pauta_o_que_o_agente_disse_que_cobriu(self):
+        a = self.outro('caixa.py soma errada no caixa da loja', ['2026-12-20 · x', '2026-12-19 · x'])
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['2026-12-18 · x'])
+        self.pauta(a, b)
+        with mock.patch.dict(os.environ, {'NAO_COBERTOS': f"[{b['id']}]"}):
+            r = self.rodar('conserta')
+        self.assertNotIn('junto', r['feito'][0])
+        self.assertNotIn(b['id'], self.estado())
+
+    def test_arquivos_proibidos_de_todo_tipo(self):
+        c = self.cfg['conserto']
+        for alvo in ('cert.pem', 'a chave.key do servidor', 'id_rsa', 'deploy/.env', '`.env`'):
+            with self.subTest(alvo):
+                self.assertTrue(conserto._so_em_proibido({'explicacao': {'conserto': f'trocar {alvo}.'}}, c))
+        self.assertTrue(conserto._so_em_proibido({'proposta': 'ajustar ganchos-loja.json'}, c))
+        for livre in ('reduzir tokens no prompt', 'versão v1.9 do app', 'trocar cert.pem e o servidor.py', ''):
+            with self.subTest(livre):
+                self.assertIsNone(conserto._so_em_proibido({'proposta': livre}, c))
+
+    def test_conta_de_14_dias_usa_todas_as_ocorrencias(self):
+        dias = [f'{HOJE - dt.timedelta(days=n):%F}' for n in range(20)]
+        i = self.outro('relatório sem total', [f'{d} · x' for d in dias[:6]])
+        i['consertos'] = [{'data': d, 'segurou': False} for d in dias]
+        self.assertEqual(conserto.recentes([], i, HOJE), 14)
+
+    def test_ordem_o_que_mais_se_repete_e_no_empate_o_quase_pronto(self):
         velho = self.outro('relatorio.py sem total', ['2026-11-01 · x', '2026-11-02 · x'], gravidade='alta')
         repete = self.outro('estoque.py negativo', ['2026-12-19 · x', '2026-12-20 · x'])
-        quase = self.outro('frete.py zerado', ['2026-11-03 · x'], gravidade='baixa')
+        quase = self.outro('frete.py zerado', ['2026-11-03 · x'], gravidade='baixa')  # empata com o velho em 0 recentes
         patch = self.home / 'q.patch'; patch.write_text('x')
         estado = {quase['id']: {'tentativas': [{'resultado': 'falhou', 'motivo': 'm', 'patch': str(patch)}]}}
         ordem = conserto.candidatos(self.cfg, {'itens': [velho, repete, quase]}, estado, HOJE)
-        self.assertEqual([i['id'] for i in ordem], [quase['id'], repete['id'], velho['id']])
+        self.assertEqual([i['id'] for i in ordem], [repete['id'], quase['id'], velho['id']])
 
     def test_avisar_so_quando_precisa(self):
         self.cfg['conserto']['avisar'] = 'precisa'
