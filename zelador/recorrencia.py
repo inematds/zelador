@@ -94,7 +94,7 @@ def mesmo_erro(a, b):
         return True
     parecido, menor = jaccard(ta, tb), min(len(ta), len(tb))
     if not comuns:  # main.py sem dizer de qual pasta: só quando os textos são quase iguais
-        return bool(na & nb) and not (ca or cb) and menor >= 2 and parecido >= 0.6
+        return bool(na & nb) and not (ca or cb) and (parecido >= 0.6 if menor >= 2 else bool(ta) and ta == tb)
     minimo = 3 if menor >= 6 else max(1, (menor + 1) // 2)  # descrição curta não tem três palavras para repetir
     return len(ta & tb) >= minimo and parecido >= 0.10
 
