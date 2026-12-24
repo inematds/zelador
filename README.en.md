@@ -44,6 +44,36 @@ Don’t install or change anything yet. Show me the plan and wait for me to say 
 When I say yes, install it in a permanent folder, never the temporary one.
 ```
 
+## How much it costs
+
+The guide and the kit are free, and the daily check runs on your computer without using AI. To install it through chat or turn on the explanations, you use the AI subscription you already have (check the price on the official website). With a subscription, this uses up your plan's limit, with no pay-per-use charges.
+
+- **🧠 AI:** Helps you install it and, if you turn it on, explains failures, analyzes one project per week, and attempts fixes. Uses your plan's limit.
+- **⚙️ Software, no AI:** The nightly check, the weekly agenda, the triage, and the dashboard run on your computer, without using AI.
+- **🔌 External service:** Only Telegram, if you choose to get alerts through it. It's optional: you can use the on-screen alert instead. Check the terms on the official website.
+
+## What’s in the kit
+
+This kit helps you find out what failed in your computer's routines without waiting for someone to complain, and decide in a simple form what is worth improving. Here’s what you get:
+
+**The main pieces**
+
+- **[Installation check](zelador/iniciar.py)**: shows what you already have, what can be reused and what is missing; it only creates files when you tell it to.
+- **[Nightly check](zelador/noite.py)**: looks for routines that failed or stopped, repeated errors, low memory and a full disk, and saves a report.
+- **[Weekly agenda](zelador/pauta.py)**: gathers recurring failures, serious warnings from the night, open limits and stalled to-dos into a single list.
+- **[Agenda triage](zelador/triagem.py)**: sorts the items by type, without using AI: what closes on its own, what goes to fixing and what only you can decide.
+- **[Decision panel](zelador/painel.py)**: opens a form in your browser for you to approve, reject, review or postpone each proposal.
+- **[Reply by chat](zelador/decidir.py)**: numbers up to 5 items that depend on you and saves short replies, like “1 yes, 2 no, 3 later”.
+- **[AI fixing (optional)](zelador/conserto.py)**: asks your AI for the fix in a copy of the project; it only applies it if a reviewer approves.
+- **[Big improvements analysis (optional)](zelador/grandeza.py)**: picks one project a week and asks your AI for high-impact proposals, without changing anything in it.
+
+**What comes with it**
+
+- **[Note templates and Telegram alerts](zelador/modelos)**: include lists of failures, lessons, limits and to-dos, the text that teaches your AI and delivery through your Telegram bot.
+- **[Automatic scheduling](zelador/agendar.py)**: schedules the nightly check, the Monday agenda, the fixing and the panel; without systemd, it shows the lines for cron.
+- **[Ready-made examples](exemplos)**: show a commented configuration, to copy and adjust, and a demo agenda with made-up data.
+- **[Tests](tests)**: check that the parts of the program work and that no personal data or keys got into the project.
+
 ---
 
 ## Technical installation

@@ -149,7 +149,7 @@
   .tbl th{font-family:Sora;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
   .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
   @media(max-width:600px){.tbl thead{display:none} .tbl tr{display:block;border-bottom:1px solid var(--line);padding:6px 0} .tbl tr:last-child{border-bottom:none} .tbl td{display:block;border:none;padding:4px 14px}}
-</style>
+/* lista do kit (D41) */.duas{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}@media(max-width:820px){.duas{grid-template-columns:1fr}}.bloco{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;min-width:0}.lista{list-style:none;margin:0;padding:0}.lista li{padding:12px 0;border-top:1px solid var(--line)}.lista li:first-child{border-top:none}.lista strong{font-weight:600;display:block}.lista span{color:var(--mut);font-size:.97rem}</style>
 </head>
 <body>
 
@@ -193,7 +193,7 @@
 
 <main>
 <section id="resumo" class="resumo"><div class="wrap">
-  <span class="chip">Em resumo</span>
+  <span class="kicker chip">Para que serve este kit</span>
   <p>Quem deixa robôs e rotinas de IA trabalhando sozinhos só descobre o problema quando alguém reclama. <strong>O Zelador é um agente gratuito, um programa que trabalha sozinho no seu computador e fica de olho nisso por você:</strong> toda madrugada ele confere o que deu erro no seu computador, e toda semana junta o que vale melhorar num formulário simples, para você decidir. Se você ainda não anota o que dá errado, ele cria as listas. Se já anota, ele usa as suas. Para instalar, basta pedir à sua IA.</p>
   <figure style="margin:22px 0 0;border-radius:16px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px -30px #000"><img src="assets/banner-grade.jpg" alt="Zelador: aviso toda manhã, erro que se repete, pauta da semana, explicação simples, você decide, usa o que você já tem" loading="lazy" style="width:100%;display:block"></figure>
 </div></section>
@@ -303,6 +303,59 @@
     <div class="card"><h3>💻 Mac e Windows</h3><p>Ainda não testamos. Fora do Linux ele enxergaria bem menos, então por enquanto não conte com ele nesses sistemas.</p></div>
     <div class="card" style="grid-column:1/-1"><h3>🔕 E se nenhuma mensagem chegar?</h3><p>Se você ligou o aviso, desconfie. Ele manda uma linha até nas noites limpas, justamente para o silêncio significar que algo impediu a ronda. Nesse caso, peça à sua IA para conferir.</p></div>
   </div>
+</div></section>
+
+<section id="custos"><style>#custos .cu-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:24px}#custos .cu-c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}#custos .cu-c h3{margin:0 0 8px;font-size:1.05rem}#custos .cu-c p{margin:0;color:var(--mut)}#custos .cu-t{margin-top:24px;border:1px solid var(--line);border-radius:14px;overflow:hidden}#custos table{width:100%;min-width:0;border-collapse:collapse;margin:0}#custos th,#custos td{text-align:left;vertical-align:top;padding:12px 14px;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#custos tr:last-child td{border-bottom:0}#custos td:nth-child(n+3){color:var(--mut)}#custos .cu-n{margin-top:16px;color:var(--mut)}@media(max-width:640px){#custos tr:first-child{display:none}#custos tr{display:block;padding:12px 14px;border-bottom:1px solid var(--line)}#custos tr:last-child{border-bottom:0}#custos td{display:block;padding:2px 0;border:0}#custos td:first-child{font-weight:700}#custos td:nth-child(n+3)::before{content:attr(data-l) ': ';font-weight:600}}#custos code{display:inline-block;max-width:100%;overflow-wrap:anywhere}</style><div class="wrap">
+<span class="kicker chip">Quanto custa</span>
+<h2>O que é grátis e o que gasta IA</h2>
+<p class="sub">O guia e o kit são gratuitos, e a ronda diária roda no seu computador sem gastar IA. Para instalar pelo chat ou ligar as explicações, você usa a assinatura de IA que já tem (confira o preço no site oficial). Pela assinatura, isso gasta o limite do plano, sem cobrança por uso.</p>
+<div class="cu-g">
+<div class="cu-c"><h3>🧠 IA</h3><p>Ajuda a instalar e, se você ligar, explica falhas, analisa um projeto por semana e tenta consertos. Gasta o limite do seu plano.</p></div>
+<div class="cu-c"><h3>⚙️ Programa, sem IA</h3><p>A ronda da madrugada, a pauta da semana, a triagem e o painel rodam no seu computador, sem gastar IA.</p></div>
+<div class="cu-c"><h3>🔌 Serviço externo</h3><p>Só o Telegram, se você escolher receber os avisos por ele. É opcional: dá para usar o aviso na tela. Confira as condições no site oficial.</p></div>
+</div>
+<div class="cu-t"><table>
+<tr><th>Etapa</th><th>Quem faz</th><th>O que gasta</th><th>Onde se troca o modelo</th></tr>
+<tr><td data-l="Etapa">Pedir o diagnóstico e a instalação</td><td data-l="Quem faz">🧠 IA da sua assinatura</td><td data-l="O que gasta">limite do seu plano</td><td data-l="Onde se troca o modelo">o modelo da sessão aberta</td></tr>
+<tr><td data-l="Etapa">Conferir as rotinas toda madrugada</td><td data-l="Quem faz">⚙️ programa no seu computador</td><td data-l="O que gasta">nada</td><td data-l="Onde se troca o modelo">não usa modelo</td></tr>
+<tr><td data-l="Etapa">Receber o aviso pelo Telegram (opcional)</td><td data-l="Quem faz">🔌 API do Telegram</td><td data-l="O que gasta">confira no site oficial</td><td data-l="Onde se troca o modelo">não usa modelo</td></tr>
+<tr><td data-l="Etapa">Explicar cada problema em linguagem simples (opcional; por enquanto, em português)</td><td data-l="Quem faz">🧠 IA que você configurar</td><td data-l="O que gasta">limite do seu plano</td><td data-l="Onde se troca o modelo"><code>explicar.comando</code></td></tr>
+<tr><td data-l="Etapa">Analisar um projeto por semana em busca de grandes melhorias (opcional)</td><td data-l="Quem faz">🧠 IA que você configurar</td><td data-l="O que gasta">limite do seu plano</td><td data-l="Onde se troca o modelo"><code>grandeza.comando</code></td></tr>
+<tr><td data-l="Etapa">Consertar itens numa cópia separada do projeto (opcional)</td><td data-l="Quem faz">🧠 IA que você configurar</td><td data-l="O que gasta">limite do seu plano</td><td data-l="Onde se troca o modelo"><code>comando</code>, no bloco <code>[conserto]</code></td></tr>
+<tr><td data-l="Etapa">Revisar o conserto antes de aplicar (opcional)</td><td data-l="Quem faz">🧠 outra IA, de preferência</td><td data-l="O que gasta">limite do seu plano</td><td data-l="Onde se troca o modelo"><code>revisor</code>, no bloco <code>[conserto]</code></td></tr>
+<tr><td data-l="Etapa">Decidir o que fazer no painel</td><td data-l="Quem faz">🙋 você</td><td data-l="O que gasta">nada</td><td data-l="Onde se troca o modelo">não usa modelo</td></tr>
+</table></div>
+<p class="cu-n">As opções ficam no arquivo <code>zelador.toml</code> e as de IA vêm desligadas. O conserto automático tende a gastar mais: vem com teto de 12 chamadas do agente por semana, e a revisão gasta à parte.</p>
+</div></section>
+
+<section id="kit"><div class="wrap">
+<span class="kicker chip">O que vem no kit</span>
+<h2>Tudo o que você recebe, em uma lista</h2>
+<p class="sub">Este kit serve para você saber o que falhou nas rotinas do seu computador sem esperar alguém reclamar, e decidir num formulário simples o que vale melhorar. Para isso, você recebe tudo o que está na lista abaixo. É grátis e fica no seu computador; precisa de Python 3.11 ou mais novo, foi testado só em Linux, e a parte com IA é opcional.</p>
+<div class="duas">
+<div class="bloco">
+<h3>As peças principais</h3>
+<ul class="lista sim">
+<li><div><strong>Diagnóstico de instalação</strong><span>mostra o que você já tem, o que dá para aproveitar e o que falta; só cria arquivos quando você manda.</span></div></li>
+<li><div><strong>Ronda da madrugada</strong><span>confere rotinas que falharam ou pararam, erros repetidos, falta de memória e disco cheio, e grava um relatório.</span></div></li>
+<li><div><strong>Pauta da semana</strong><span>junta falhas que voltam, avisos graves da madrugada, limites abertos e pendências paradas numa lista só.</span></div></li>
+<li><div><strong>Triagem da pauta</strong><span>separa os itens por tipo, sem usar IA: o que fecha sozinho, o que vai para conserto e o que só você decide.</span></div></li>
+<li><div><strong>Painel de decisão</strong><span>abre no navegador um formulário para você aprovar, recusar, analisar ou adiar cada proposta.</span></div></li>
+<li><div><strong>Resposta pelo chat</strong><span>numera até 5 itens que dependem de você e grava respostas curtas, como “1 sim, 2 não, 3 depois”.</span></div></li>
+<li><div><strong>Conserto por IA (opcional)</strong><span>pede à sua IA o conserto numa cópia do projeto; só aplica se um revisor aprovar.</span></div></li>
+<li><div><strong>Análise de grandes melhorias (opcional)</strong><span>escolhe um projeto por semana e pede à sua IA propostas de ganho grande, sem mudar nada nele.</span></div></li>
+</ul>
+</div>
+<div class="bloco">
+<h3>O que vem junto</h3>
+<ul class="lista sim">
+<li><div><strong>Modelos de anotação e aviso pelo Telegram</strong><span>trazem listas de falhas, lições, limites e pendências, o texto que ensina sua IA e o envio pelo seu robô do Telegram.</span></div></li>
+<li><div><strong>Agendamento automático</strong><span>programa a ronda diária, a pauta de segunda, o conserto e o painel; sem systemd, mostra as linhas para o cron.</span></div></li>
+<li><div><strong>Exemplos prontos</strong><span>mostram uma configuração comentada, para copiar e ajustar, e uma pauta de demonstração com dados inventados.</span></div></li>
+<li><div><strong>Testes</strong><span>conferem se as partes do programa funcionam e se nenhum dado pessoal ou chave entrou no projeto.</span></div></li>
+</ul>
+</div>
+</div>
 </div></section>
 
 <section id="comecar"><div class="wrap">

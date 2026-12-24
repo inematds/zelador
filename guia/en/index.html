@@ -149,7 +149,7 @@
   .tbl th{font-family:Sora;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
   .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
   @media(max-width:600px){.tbl thead{display:none} .tbl tr{display:block;border-bottom:1px solid var(--line);padding:6px 0} .tbl tr:last-child{border-bottom:none} .tbl td{display:block;border:none;padding:4px 14px}}
-</style>
+/* lista do kit (D41) */.duas{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}@media(max-width:820px){.duas{grid-template-columns:1fr}}.bloco{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;min-width:0}.lista{list-style:none;margin:0;padding:0}.lista li{padding:12px 0;border-top:1px solid var(--line)}.lista li:first-child{border-top:none}.lista strong{font-weight:600;display:block}.lista span{color:var(--mut);font-size:.97rem}</style>
 </head>
 <body>
 
@@ -193,7 +193,7 @@
 
 <main>
 <section id="resumo" class="resumo"><div class="wrap">
-  <span class="chip">In short</span>
+  <span class="kicker chip">What this kit is for</span>
   <p>If you leave bots and AI routines running on their own, you only find out about a problem when someone complains. <strong>Zelador is a free agent, a program that works on your computer and keeps an eye on things for you:</strong> every night, it checks what went wrong on your computer, and every week it gathers what is worth fixing in a simple form for you to decide. If you don’t keep notes about what goes wrong yet, it creates the lists. If you already keep notes, it uses yours. To install it, just ask your AI.</p>
   <figure style="margin:22px 0 0;border-radius:16px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px -30px #000"><img src="../assets/banner-grade-en.jpg" alt="Zelador: a notice every morning, recurring errors, a weekly list, a simple explanation, you decide, uses what you already have" loading="lazy" style="width:100%;display:block"></figure>
 </div></section>
@@ -304,6 +304,59 @@
     <div class="card"><h3>💻 Mac and Windows</h3><p>We haven’t tested it yet. Outside Linux, it would be able to see much less, so don’t count on it working with these systems for now.</p></div>
     <div class="card" style="grid-column:1/-1"><h3>🔕 What if no message arrives?</h3><p>If you turned on the notice, check what’s wrong. It sends a line even on quiet nights, so silence means something stopped the rounds. If that happens, ask your AI to check.</p></div>
   </div>
+</div></section>
+
+<section id="custos"><style>#custos .cu-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:24px}#custos .cu-c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}#custos .cu-c h3{margin:0 0 8px;font-size:1.05rem}#custos .cu-c p{margin:0;color:var(--mut)}#custos .cu-t{margin-top:24px;border:1px solid var(--line);border-radius:14px;overflow:hidden}#custos table{width:100%;min-width:0;border-collapse:collapse;margin:0}#custos th,#custos td{text-align:left;vertical-align:top;padding:12px 14px;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#custos tr:last-child td{border-bottom:0}#custos td:nth-child(n+3){color:var(--mut)}#custos .cu-n{margin-top:16px;color:var(--mut)}@media(max-width:640px){#custos tr:first-child{display:none}#custos tr{display:block;padding:12px 14px;border-bottom:1px solid var(--line)}#custos tr:last-child{border-bottom:0}#custos td{display:block;padding:2px 0;border:0}#custos td:first-child{font-weight:700}#custos td:nth-child(n+3)::before{content:attr(data-l) ': ';font-weight:600}}#custos code{display:inline-block;max-width:100%;overflow-wrap:anywhere}</style><div class="wrap">
+<span class="kicker chip">How much it costs</span>
+<h2>What’s free and what uses AI</h2>
+<p class="sub">The guide and the kit are free, and the daily check runs on your computer without using AI. To install it through chat or turn on the explanations, you use the AI subscription you already have (check the price on the official website). With a subscription, this uses up your plan's limit, with no pay-per-use charges.</p>
+<div class="cu-g">
+<div class="cu-c"><h3>🧠 AI</h3><p>Helps you install it and, if you turn it on, explains failures, analyzes one project per week, and attempts fixes. Uses your plan's limit.</p></div>
+<div class="cu-c"><h3>⚙️ Software, no AI</h3><p>The nightly check, the weekly agenda, the triage, and the dashboard run on your computer, without using AI.</p></div>
+<div class="cu-c"><h3>🔌 External service</h3><p>Only Telegram, if you choose to get alerts through it. It's optional: you can use the on-screen alert instead. Check the terms on the official website.</p></div>
+</div>
+<div class="cu-t"><table>
+<tr><th>Step</th><th>Who does it</th><th>What it uses</th><th>Where to change the model</th></tr>
+<tr><td data-l="Step">Ask for the diagnosis and the installation</td><td data-l="Who does it">🧠 AI from your subscription</td><td data-l="What it uses">your plan's limit</td><td data-l="Where to change the model">the model in the open session</td></tr>
+<tr><td data-l="Step">Check the routines every night</td><td data-l="Who does it">⚙️ program on your computer</td><td data-l="What it uses">nothing</td><td data-l="Where to change the model">doesn't use a model</td></tr>
+<tr><td data-l="Step">Get the alert through Telegram (optional)</td><td data-l="Who does it">🔌 Telegram API</td><td data-l="What it uses">check the official website</td><td data-l="Where to change the model">doesn't use a model</td></tr>
+<tr><td data-l="Step">Explain each problem in plain language (optional; for now, in Portuguese)</td><td data-l="Who does it">🧠 AI you set up</td><td data-l="What it uses">your plan's limit</td><td data-l="Where to change the model"><code>explicar.comando</code></td></tr>
+<tr><td data-l="Step">Analyze one project per week looking for major improvements (optional)</td><td data-l="Who does it">🧠 AI you set up</td><td data-l="What it uses">your plan's limit</td><td data-l="Where to change the model"><code>grandeza.comando</code></td></tr>
+<tr><td data-l="Step">Fix items in a separate copy of the project (optional)</td><td data-l="Who does it">🧠 AI you set up</td><td data-l="What it uses">your plan's limit</td><td data-l="Where to change the model"><code>comando</code>, in the <code>[conserto]</code> block</td></tr>
+<tr><td data-l="Step">Review the fix before applying it (optional)</td><td data-l="Who does it">🧠 another AI, preferably</td><td data-l="What it uses">your plan's limit</td><td data-l="Where to change the model"><code>revisor</code>, in the <code>[conserto]</code> block</td></tr>
+<tr><td data-l="Step">Decide what to do in the dashboard</td><td data-l="Who does it">🙋 you</td><td data-l="What it uses">nothing</td><td data-l="Where to change the model">doesn't use a model</td></tr>
+</table></div>
+<p class="cu-n">The options live in the <code>zelador.toml</code> file, and the AI ones come turned off. Automatic fixing tends to use more: it comes with a cap of 12 agent calls per week, and the review uses its own share separately.</p>
+</div></section>
+
+<section id="kit"><div class="wrap">
+<span class="kicker chip">What’s in the kit</span>
+<h2>Everything you get, in one list</h2>
+<p class="sub">This kit helps you find out what failed in your computer's routines without waiting for someone to complain, and decide in a simple form what is worth improving. You get everything in the list below. It's free and stays on your computer; it needs Python 3.11 or newer, has only been tested on Linux, and the AI part is optional.</p>
+<div class="duas">
+<div class="bloco">
+<h3>The main pieces</h3>
+<ul class="lista sim">
+<li><div><strong>Installation check</strong><span>shows what you already have, what can be reused and what is missing; it only creates files when you tell it to.</span></div></li>
+<li><div><strong>Nightly check</strong><span>looks for routines that failed or stopped, repeated errors, low memory and a full disk, and saves a report.</span></div></li>
+<li><div><strong>Weekly agenda</strong><span>gathers recurring failures, serious warnings from the night, open limits and stalled to-dos into a single list.</span></div></li>
+<li><div><strong>Agenda triage</strong><span>sorts the items by type, without using AI: what closes on its own, what goes to fixing and what only you can decide.</span></div></li>
+<li><div><strong>Decision panel</strong><span>opens a form in your browser for you to approve, reject, review or postpone each proposal.</span></div></li>
+<li><div><strong>Reply by chat</strong><span>numbers up to 5 items that depend on you and saves short replies, like “1 yes, 2 no, 3 later”.</span></div></li>
+<li><div><strong>AI fixing (optional)</strong><span>asks your AI for the fix in a copy of the project; it only applies it if a reviewer approves.</span></div></li>
+<li><div><strong>Big improvements analysis (optional)</strong><span>picks one project a week and asks your AI for high-impact proposals, without changing anything in it.</span></div></li>
+</ul>
+</div>
+<div class="bloco">
+<h3>What comes with it</h3>
+<ul class="lista sim">
+<li><div><strong>Note templates and Telegram alerts</strong><span>include lists of failures, lessons, limits and to-dos, the text that teaches your AI and delivery through your Telegram bot.</span></div></li>
+<li><div><strong>Automatic scheduling</strong><span>schedules the nightly check, the Monday agenda, the fixing and the panel; without systemd, it shows the lines for cron.</span></div></li>
+<li><div><strong>Ready-made examples</strong><span>show a commented configuration, to copy and adjust, and a demo agenda with made-up data.</span></div></li>
+<li><div><strong>Tests</strong><span>check that the parts of the program work and that no personal data or keys got into the project.</span></div></li>
+</ul>
+</div>
+</div>
 </div></section>
 
 <section id="comecar"><div class="wrap">

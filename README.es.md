@@ -44,6 +44,36 @@ Todavía no instales ni cambies nada. Muéstrame el plan y espera a que te diga 
 Cuando te diga que sí, instálalo en una carpeta permanente, nunca en la temporal.
 ```
 
+## Cuánto cuesta
+
+La guía y el kit son gratuitos, y la ronda diaria corre en tu computadora sin gastar IA. Para instalar por el chat o activar las explicaciones, usas la suscripción de IA que ya tienes (consulta el precio en el sitio oficial). Con la suscripción, esto gasta el límite del plan, sin cobro por uso.
+
+- **🧠 IA:** Ayuda a instalar y, si lo activas, explica fallas, analiza un proyecto por semana e intenta reparaciones. Gasta el límite de tu plan.
+- **⚙️ Programa, sin IA:** La ronda de la madrugada, la agenda de la semana, la clasificación y el panel corren en tu computadora, sin gastar IA.
+- **🔌 Servicio externo:** Solo Telegram, si eliges recibir los avisos por ahí. Es opcional: puedes usar el aviso en pantalla. Consulta las condiciones en el sitio oficial.
+
+## Qué incluye el kit
+
+Este kit te ayuda a saber qué falló en las rutinas de tu computadora sin esperar a que alguien se queje, y a decidir en un formulario sencillo qué vale la pena mejorar. Para eso, recibes lo siguiente:
+
+**Las piezas principales**
+
+- **[Diagnóstico de instalación](zelador/iniciar.py)**: muestra lo que ya tienes, lo que se puede aprovechar y lo que falta; solo crea archivos cuando tú lo indicas.
+- **[Ronda de la madrugada](zelador/noite.py)**: revisa rutinas que fallaron o se detuvieron, errores repetidos, falta de memoria y disco lleno, y guarda un informe.
+- **[Agenda de la semana](zelador/pauta.py)**: reúne fallas que se repiten, avisos graves de la madrugada, límites abiertos y pendientes detenidos en una sola lista.
+- **[Clasificación de la agenda](zelador/triagem.py)**: separa los elementos por tipo, sin usar IA: lo que se cierra solo, lo que va a reparación y lo que solo tú decides.
+- **[Panel de decisión](zelador/painel.py)**: abre en el navegador un formulario para que apruebes, rechaces, analices o pospongas cada propuesta.
+- **[Respuesta por chat](zelador/decidir.py)**: numera hasta 5 elementos que dependen de ti y guarda respuestas cortas, como “1 sí, 2 no, 3 después”.
+- **[Reparación con IA (opcional)](zelador/conserto.py)**: le pide a tu IA la reparación en una copia del proyecto; solo la aplica si un revisor la aprueba.
+- **[Análisis de grandes mejoras (opcional)](zelador/grandeza.py)**: elige un proyecto por semana y le pide a tu IA propuestas de gran impacto, sin cambiar nada en él.
+
+**Lo que viene incluido**
+
+- **[Plantillas de anotación y aviso por Telegram](zelador/modelos)**: traen listas de fallas, lecciones, límites y pendientes, el texto que le enseña a tu IA y el envío mediante tu bot de Telegram.
+- **[Programación automática](zelador/agendar.py)**: programa la ronda diaria, la agenda del lunes, la reparación y el panel; sin systemd, muestra las líneas para cron.
+- **[Ejemplos listos](exemplos)**: muestran una configuración comentada, para copiar y ajustar, y una agenda de demostración con datos inventados.
+- **[Pruebas](tests)**: verifican que las partes del programa funcionen y que ningún dato personal ni clave haya entrado al proyecto.
+
 ---
 
 ## Instalación técnica
