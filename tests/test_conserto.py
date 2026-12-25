@@ -296,6 +296,107 @@ class Conserto(unittest.TestCase):
         self.pauta(self.item)
         self.assertNotIn('aviso', self.rodar('conserta'))               # consertou: fica no relatório
 
+    def revisor_falso(self, corpo):
+        arq = self.home / 'revisor.py'
+        arq.write_text('import sys, json, os\npedido = sys.stdin.read()\n'
+                       "open(os.environ['LOG_AGENTE'] + '.revisao', 'w').write(pedido)\n" + corpo)
+
+    def chamadas(self):
+        arq = self.home / 'agente.log'
+        return arq.read_text().count('\n') if arq.exists() else 0
+
+    def test_revisor_fora_do_ar_nao_e_reprovacao(self):
+        # 24/12/2026: o exb saiu com erro (stdout vazio) e dois consertos prontos contaram como reprovados
+        ok = (self.home / 'revisor.py').read_text()
+        self.revisor_falso('sys.exit("cota esgotada")\n')
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual(f['resultado'], 'sem_revisor', f)
+        self.assertIn('cota esgotada', f['motivo'])
+        e = self.estado()[self.item['id']]
+        self.assertEqual((e['tentativas'], len(e['chamadas_sem_revisao'])), ([], 1))   # não é tentativa; a chamada conta na semana
+        self.rodar('conserta')
+        self.assertEqual(self.chamadas(), 1)                                            # só o revisor foi chamado de novo
+        self.assertEqual(len(self.estado()[self.item['id']]['chamadas_sem_revisao']), 1)
+        (self.home / 'revisor.py').write_text(ok)
+        self.cfg['conserto']['max_por_semana'] = 1                                      # sem vaga na semana: revisar não gasta vaga
+        f = self.rodar('nada')['feito'][0]
+        self.assertEqual((f['resultado'], f['so_revisao'], self.chamadas()), ('consertado', True, 1), f)
+        self.assertIn('a + b', (self.proj / 'app.py').read_text())
+        self.assertNotIn('aguarda_revisor', self.estado()[self.item['id']])
+
+    def test_respostas_quebradas_do_revisor_nao_reprovam(self):
+        for corpo in ('print("")\n', 'print("não sei")\n', 'print(json.dumps({"motivo": "x"}))\n',
+                      'print(json.dumps({"status": "erro", "texto": ""}))\n', 'print(json.dumps({"status": "ok", "texto": ""}))\n'):
+            with self.subTest(corpo):
+                self.revisor_falso(corpo)
+                self.assertEqual(conserto._revisar(self.cfg['conserto'], 'd', 'p')[0], 'indisponivel')
+
+    def test_espera_de_revisor_por_dias_avisa(self):
+        self.cfg['conserto']['avisar'] = 'precisa'
+        self.revisor_falso('sys.exit(2)\n')
+        self.assertNotIn('aviso', self.rodar('conserta'))
+        arq = config.dados(self.cfg) / 'consertos.json'
+        e = self.estado()
+        e[self.item['id']]['aguarda_revisor']['desde'] = '2026-12-18T05:30'
+        arq.write_text(json.dumps(e))
+        self.assertIn('aviso', self.rodar('conserta'))
+
+    def test_registro_de_falhas_nao_trava_o_conserto(self):
+        # quase todo projeto tem FALHAS.md com linha solta de outra sessão: barrava o avanço do conserto aprovado
+        reg = self.proj / 'FALHAS.md'
+        reg.write_text('# Falhas\n\n| data | o que |\n|---|---|\n| 1 | velha |\n')
+        git(self.proj, 'add', 'FALHAS.md')
+        git(self.proj, 'commit', '-q', '-m', 'registro')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nt = open('FALHAS.md').read().replace('|---|---|\\n', '|---|---|\\n| 2 | do agente |\\n')\n"
+                      "open('FALHAS.md', 'w').write(t)\n")
+        reg.write_text(reg.read_text().replace('|---|---|\n', '|---|---|\n| 3 | solta |\n'))
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual(f['resultado'], 'consertado', f)
+        self.assertEqual(reg.read_text(), '# Falhas\n\n| data | o que |\n|---|---|\n| 2 | do agente |\n| 3 | solta |\n| 1 | velha |\n')
+        self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['app.py'])
+        self.assertIn('FALHAS.md', git(self.proj, 'status', '--porcelain'))              # a linha solta segue aberta, não foi commitada
+
+    def test_registro_limpo_ganha_commit_proprio(self):
+        (self.proj / 'FALHAS.md').write_text('| 1 | velha |\n')
+        git(self.proj, 'add', 'FALHAS.md')
+        git(self.proj, 'commit', '-q', '-m', 'registro')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nt = open('FALHAS.md').read()\nopen('FALHAS.md', 'w').write('| 2 | nova |\\n' + t)\n")
+        self.assertEqual(self.rodar('conserta')['feito'][0]['resultado'], 'consertado')
+        self.assertEqual((self.proj / 'FALHAS.md').read_text(), '| 2 | nova |\n| 1 | velha |\n')
+        self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['FALHAS.md'])
+
+    def test_arquivo_criado_pelos_testes_nao_entra_no_conserto(self):
+        t = self.proj / 'tests' / 'test_app.py'
+        t.write_text(t.read_text() + '\n    def test_dois(self):\n        open("registro-gerado.jsonl", "a").write("x\\n")\n')
+        git(self.proj, 'commit', '-qam', 'teste que deixa rastro')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nopen('registro-gerado.jsonl', 'a').write('do agente\\n')\n")   # o agente rodou os testes
+        self.assertEqual(self.rodar('conserta', revisor='nao')['feito'][0]['resultado'], 'falhou')
+        self.assertNotIn('registro-gerado', Path(self.estado()[self.item['id']]['tentativas'][0]['patch']).read_text())
+        f = self.rodar('completa')['feito'][0]
+        self.assertEqual((f['resultado'], f['resumo']), ('consertado', 'completei'), f)   # a sobra não impede retomar a mudança
+        self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['app.py'])
+
+    def test_mudanca_grande_demais_fica_guardada(self):
+        self.cfg['conserto']['max_linhas'] = 1
+        self.assertIn('grande demais', self.rodar('conserta')['feito'][0]['motivo'])
+        self.assertTrue(Path(self.estado()[self.item['id']]['tentativas'][0]['patch']).is_file())
+
+    def test_revisao_que_so_bloqueia_defeito(self):
+        self.cfg['conserto']['revisao'] = 'bloqueia'
+        self.revisor_falso('print(json.dumps({"aprova": False, "bloqueia": ["soma(1,1) dá 1"], "motivo": "m"}))\n')
+        self.assertIn('soma(1,1) dá 1', self.rodar('conserta')['feito'][0]['motivo'])
+        self.revisor_falso('print(json.dumps({"status": "ok", "rota": {"motor": "claude", "modelo": "x"}, "texto": json.dumps('
+                           '{"aprova": True, "bloqueia": [], "ressalvas": ["falta nos irmãos"], "motivo": "resolve"})}))\n')
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual((f['resultado'], f['ressalvas'], f['revisor_motor']), ('consertado', ['falta nos irmãos'], 'claude x'), f)
+        self.assertIn('soma(1,1) dá 1', (self.home / 'agente.log.revisao').read_text())    # viu a objeção da rodada anterior
+        self.assertIn('(claude x)', git(self.proj, 'log', '-1', '--format=%b'))
+        self.revisor_falso('print(json.dumps({"aprova": True, "bloqueia": ["quebra o caixa"]}))\n')   # contraditório: não passa
+        self.assertEqual(conserto._revisar(self.cfg['conserto'], 'd', 'p')[0], 'reprova')
+
     def test_sem_revisor_nao_aplica(self):
         self.cfg['conserto']['revisor'] = []
         r = self.rodar('conserta')

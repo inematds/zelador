@@ -90,6 +90,8 @@ PADRAO = {
         'revisor': [],                     # revisor independente: pedido no stdin, devolve {"aprova", "motivo"};
                                            # vazio = nada é aplicado sozinho
         'revisor_cwd': '',
+        'revisao': 'estrita',              # 'estrita' = na dúvida, reprova; 'bloqueia' = só reprova defeito concreto, vê as
+                                           # objeções anteriores, e o resto vira ressalva no relatório
         'faixas': ['conserta', 'investiga'],
         'ignorar': [],                     # projetos em que o agente não mexe
         'apelidos': {},                    # nome no título → pasta do projeto (ex.: {explicavideo = "explicavideos"})
