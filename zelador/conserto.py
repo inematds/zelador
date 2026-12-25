@@ -181,10 +181,22 @@ def _guardar_patch(cfg, it, n, wt, base):
 
 
 def _aplicar(wt, patch, sobras=()):
-    """Põe na cópia uma mudança guardada (sem os arquivos que os testes criam). False se não encaixa mais."""
+    """Põe na cópia uma mudança guardada (sem os arquivos que os testes criam). False se não encaixa mais. O topo do
+    FALHAS.md muda o tempo todo: se só ele desencaixou, entra o resto e as linhas dele são postas de novo."""
     fora = [f'--exclude={x}' for x in sobras]
-    return _git(wt, 'apply', '--check', '--index', *fora, patch).returncode == 0 and \
-        _git(wt, 'apply', '--index', *fora, patch).returncode == 0
+
+    def cabe(extra):
+        return _git(wt, 'apply', '--check', '--index', *extra, patch).returncode == 0 and \
+            _git(wt, 'apply', '--index', *extra, patch).returncode == 0
+    if cabe(fora):
+        return True
+    if not (wt / REGISTRO).is_file() or not cabe([*fora, f'--exclude={REGISTRO}']):
+        return False
+    texto = Path(patch).read_text(errors='replace')
+    parte = texto.partition(f'\n+++ b/{REGISTRO}\n')[2].split('\ndiff --git ')[0]
+    _inserir(wt / REGISTRO, [l[1:] for l in parte.split('\n') if l.startswith('+')])
+    _git(wt, 'add', '--', REGISTRO)
+    return True
 
 
 def _limpar_sobras(wt):
@@ -208,20 +220,23 @@ def _tirar_registro(wt, base):
     return novas
 
 
-def _registrar(pasta, linhas):
-    """Põe as linhas no topo da tabela do FALHAS.md do projeto. Arquivo sem mudança aberta: commit só dele."""
-    arq = pasta / REGISTRO
-    limpo = not _git(pasta, 'status', '--porcelain', '--', REGISTRO).stdout.strip()
+def _inserir(arq, linhas):
+    """Põe as linhas no topo da tabela. Devolve False se já estavam todas lá."""
     texto = arq.read_text().split('\n')
     sep = [n for n, l in enumerate(texto) if re.match(r'^\|[\s:|-]+\|\s*$', l)]
     # há projeto em que as linhas novas ficam acima do cabeçalho, na primeira linha do arquivo: segue o costume dele
     cab = -1 if not sep or (texto[0].startswith('|') and sep[0] > 1) else sep[0]
     faltam = [l for l in linhas if l.strip() and l not in texto]
-    if not faltam:
-        return
-    texto[cab + 1:cab + 1] = faltam
-    arq.write_text('\n'.join(texto))
-    if limpo:
+    if faltam:
+        texto[cab + 1:cab + 1] = faltam
+        arq.write_text('\n'.join(texto))
+    return bool(faltam)
+
+
+def _registrar(pasta, linhas):
+    """Linhas do conserto no FALHAS.md do projeto. Arquivo sem mudança aberta: commit só dele."""
+    limpo = not _git(pasta, 'status', '--porcelain', '--', REGISTRO).stdout.strip()
+    if _inserir(pasta / REGISTRO, linhas) and limpo:
         _git(pasta, 'commit', '-q', '-m', 'FALHAS: registro do conserto automático (zelador)', '--', REGISTRO)
 
 
@@ -543,6 +558,7 @@ def tentar(cfg, it, estado, hoje, irmaos=(), so_revisar=False):
         if not aplicado:  # consertado já está no ramo do projeto; falha não deixa ramo para trás
             _git(pasta, 'branch', '-q', '-D', ramo)
         if reg.get('resultado') == 'falhou':
+            e.pop('aguarda_revisor', None)  # conserto guardado que passou a falhar volta para o agente
             falhas = sum(1 for t in e['tentativas'] if t.get('resultado') == 'falhou')
             if 'arquivo proibido' in reg['motivo']:
                 e['subiu'] = {'quando': _agora(), 'motivo': 'o conserto fica num arquivo em que o agente não pode mexer — '
@@ -649,7 +665,7 @@ def _rodar(cfg, maximo, simular, hoje, avisar_fim):
             if sum(t.get('resultado') == 'falhou' for t in e['tentativas']) >= c['max_tentativas']:
                 e['subiu'] = {'quando': _agora(), 'motivo': reg['motivo']}
         fora_do_ar += reg.get('veredito') == 'indisponivel'
-        if reg.get('resultado') == 'adiado' or fora_do_ar >= 2:  # sem cota, ou dois seguidos sem revisor: o próximo daria no mesmo
+        if reg.get('resultado') == 'adiado' or fora_do_ar >= 2:  # sem cota, ou dois sem revisor na rodada: o próximo daria no mesmo
             feitos.append({'id': it['id'], 'titulo': it['titulo'][:100], **reg})
             break
         feitos.append({'id': it['id'], 'titulo': it['titulo'][:100], **{k: v for k, v in reg.items()

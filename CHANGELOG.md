@@ -1,5 +1,12 @@
 # Changelog
 
+## Não lançado (ramo conserto-aprovacao, 24/12/2026)
+
+- **Revisor que não responde não é reprovação.** O conserto fica guardado e a rodada seguinte chama só o revisor, sem gastar o agente nem a tentativa. Avisa na 3ª rodada sem veredito; na 7ª o item sobe para você com o caminho da mudança. Um item sem veredito não segura os outros.
+- **Conserto aprovado entra mesmo com `FALHAS.md` aberto**: as linhas do registro saem do commit e vão para o topo do arquivo do projeto.
+- Arquivo criado pelos testes não entra no conserto; mudança acima do teto fica guardada para a próxima cortar; ramo que sobrou de rodada morta não gasta tentativa; erro num item não derruba a rodada.
+- Nova opção `conserto.revisao = "bloqueia"` (padrão: `"estrita"`, como antes): o revisor vê as objeções anteriores, só reprova defeito concreto, e o resto vira ressalva no relatório. O motor do revisor aparece no relatório e no commit.
+
 ## 1.10.2 — 2026-12-22
 
 - **Decidir pelo chat** (`zelador decidir`, `pauta.decidir_no_aviso = 5`): a mensagem da semana traz até 5 itens que só você decide, numerados, e a resposta "1 sim, 2 não, 3 depois" vai para o mesmo lugar do painel. Os números não se repetem de uma semana para a outra; resposta com dúvida ou contraditória não é gravada; decisão tomada no painel não é trocada pelo chat.

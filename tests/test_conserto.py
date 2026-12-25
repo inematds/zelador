@@ -362,6 +362,35 @@ class Conserto(unittest.TestCase):
         self.assertEqual(self.chamadas(), 2)
         self.assertIn('ninguém chegou a revisar', (self.home / 'agente.log.pedido').read_text())
 
+    def test_guardado_encaixa_com_o_topo_do_registro_mudado(self):
+        reg = self.proj / 'FALHAS.md'
+        reg.write_text('| 1 | velha |\n')
+        git(self.proj, 'add', 'FALHAS.md')
+        git(self.proj, 'commit', '-q', '-m', 'registro')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nt = open('FALHAS.md').read()\nopen('FALHAS.md', 'w').write('| 2 | nova |\\n' + t)\n")
+        ok = (self.home / 'revisor.py').read_text()
+        self.revisor_falso('sys.exit(2)\n')
+        self.rodar('conserta')
+        reg.write_text('| 9 | de outra sessão |\n' + reg.read_text())
+        git(self.proj, 'commit', '-qam', 'outra sessão')
+        (self.home / 'revisor.py').write_text(ok)
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual((f['resultado'], self.chamadas()), ('consertado', 1), f)
+        self.assertEqual(reg.read_text(), '| 2 | nova |\n| 9 | de outra sessão |\n| 1 | velha |\n')
+
+    def test_guardado_que_passa_a_falhar_volta_ao_agente(self):
+        self.revisor_falso('sys.exit(2)\n')
+        self.rodar('conserta')
+        t = self.proj / 'tests' / 'test_app.py'
+        t.write_text(t.read_text() + '\n    def test_novo(self):\n        self.assertNotEqual(soma(2, 3), 5)\n')
+        git(self.proj, 'commit', '-qam', 'teste novo')
+        self.assertIn('testes falharam', self.rodar('conserta')['feito'][0]['motivo'])
+        self.assertNotIn('aguarda_revisor', self.estado()[self.item['id']])
+        self.assertEqual(self.chamadas(), 1)
+        self.rodar('conserta')
+        self.assertEqual(self.chamadas(), 2)
+
     def test_falha_ao_registrar_nao_perde_o_conserto(self):
         (self.proj / 'FALHAS.md').write_text('| 1 | velha |\n')
         git(self.proj, 'add', 'FALHAS.md')
