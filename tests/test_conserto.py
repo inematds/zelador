@@ -367,6 +367,14 @@ class Conserto(unittest.TestCase):
         self.assertEqual((self.proj / 'FALHAS.md').read_text(), '| 2 | nova |\n| 1 | velha |\n')
         self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['FALHAS.md'])
 
+    def test_registro_segue_o_costume_do_arquivo(self):
+        for antes, depois in (('| 1 | a |\n| data | x |\n|---|---|\n', '| 2 | b |\n| 1 | a |\n| data | x |\n|---|---|\n'),
+                              ('| data | x |\n|---|---|\n| 1 | a |\n', '| data | x |\n|---|---|\n| 2 | b |\n| 1 | a |\n')):
+            with self.subTest(antes):
+                (self.proj / 'FALHAS.md').write_text(antes)
+                conserto._registrar(self.proj, ['| 2 | b |'])
+                self.assertEqual((self.proj / 'FALHAS.md').read_text(), depois)
+
     def test_arquivo_criado_pelos_testes_nao_entra_no_conserto(self):
         t = self.proj / 'tests' / 'test_app.py'
         t.write_text(t.read_text() + '\n    def test_dois(self):\n        open("registro-gerado.jsonl", "a").write("x\\n")\n')

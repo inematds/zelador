@@ -212,7 +212,9 @@ def _registrar(pasta, linhas):
     arq = pasta / REGISTRO
     limpo = not _git(pasta, 'status', '--porcelain', '--', REGISTRO).stdout.strip()
     texto = arq.read_text().split('\n')
-    cab = next((n for n, l in enumerate(texto) if re.match(r'^\|[\s:|-]+\|\s*$', l)), -1)
+    sep = [n for n, l in enumerate(texto) if re.match(r'^\|[\s:|-]+\|\s*$', l)]
+    # há projeto em que as linhas novas ficam acima do cabeçalho, na primeira linha do arquivo: segue o costume dele
+    cab = -1 if not sep or (texto[0].startswith('|') and sep[0] > 1) else sep[0]
     faltam = [l for l in linhas if l.strip() and l not in texto]
     if not faltam:
         return
