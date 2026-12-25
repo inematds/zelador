@@ -379,6 +379,11 @@ class Conserto(unittest.TestCase):
         self.assertEqual((f['resultado'], f['resumo']), ('consertado', 'completei'), f)   # a sobra não impede retomar a mudança
         self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['app.py'])
 
+    def test_sobra_de_rodada_morta_no_meio_nao_vira_falha(self):
+        git(self.proj, 'worktree', 'add', '-q', '-b', f"zelador/{self.item['id']}-1", str(self.home / 'morta'))
+        subprocess.run(['rm', '-r', str(self.home / 'morta')], check=True)      # a máquina reiniciou no meio
+        self.assertEqual(self.rodar('conserta')['feito'][0]['resultado'], 'consertado')
+
     def test_mudanca_grande_demais_fica_guardada(self):
         self.cfg['conserto']['max_linhas'] = 1
         self.assertIn('grande demais', self.rodar('conserta')['feito'][0]['motivo'])

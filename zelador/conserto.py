@@ -366,10 +366,12 @@ def tentar(cfg, it, estado, hoje, irmaos=(), so_revisar=False):
     wt = config.dados(cfg, 'trabalho') / f"{pasta.name}-{it['id']}-{n}"
     if wt.exists():
         shutil.rmtree(wt, ignore_errors=True)
-        _git(pasta, 'worktree', 'prune')
-    r = _git(pasta, 'worktree', 'add', '-q', '-b', ramo, str(wt), base)
+    _git(pasta, 'worktree', 'prune')
+    # -B: rodada morta no meio (queda, reinício) deixa o ramo desta mesma tentativa para trás
+    r = _git(pasta, 'worktree', 'add', '-q', '-B', ramo, str(wt), base)
     if r.returncode:
-        reg.update(resultado='falhou', motivo=f'não criou a cópia de trabalho: {r.stderr.strip()[:200]}')
+        reg.update(resultado='pulado', motivo=f'não criou a cópia de trabalho: {r.stderr.strip()[:200]}')
+        e['tentativas'].pop()
         return reg
     aplicado = tem_mudanca = False
     try:
