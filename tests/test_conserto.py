@@ -325,21 +325,70 @@ class Conserto(unittest.TestCase):
         self.assertNotIn('aguarda_revisor', self.estado()[self.item['id']])
 
     def test_respostas_quebradas_do_revisor_nao_reprovam(self):
-        for corpo in ('print("")\n', 'print("não sei")\n', 'print(json.dumps({"motivo": "x"}))\n',
-                      'print(json.dumps({"status": "erro", "texto": ""}))\n', 'print(json.dumps({"status": "ok", "texto": ""}))\n'):
+        self.cfg['conserto']['revisao'] = 'bloqueia'
+        fora, invalida = 'indisponivel', 'invalida'
+        for corpo, v in (('print("")\n', fora), ('print("não sei")\n', invalida), ('print(json.dumps({"motivo": "x"}))\n', invalida),
+                         ('print(json.dumps({"status": "erro", "texto": ""}))\n', fora), ('print(json.dumps({"status": "ok", "texto": ""}))\n', fora),
+                         ('print(json.dumps({"texto": "{}", "rota": "x"}))\n', invalida), ('print(json.dumps({"aprova": True, "ressalvas": 3}))\n', invalida)):
             with self.subTest(corpo):
                 self.revisor_falso(corpo)
-                self.assertEqual(conserto._revisar(self.cfg['conserto'], 'd', 'p')[0], 'indisponivel')
+                self.assertEqual(conserto._revisar(self.cfg['conserto'], 'd', 'p')[0], v)
 
-    def test_espera_de_revisor_por_dias_avisa(self):
+    def test_sem_veredito_nao_prende_a_fila(self):
+        # revisor que nunca julga UM item: os outros andam, avisa uma vez na 3ª rodada e na 7ª o item sobe
         self.cfg['conserto']['avisar'] = 'precisa'
+        outro = self.home / 'projetos' / 'padaria'
+        subprocess.run(['cp', '-r', str(self.proj), str(outro)], check=True)
+        b = {**self.item, 'id': 'outro00001', 'titulo': 'padaria: conta do troco não fecha', 'projetos': ['padaria'], 'evidencia': ['troco a menos']}
+        self.pauta(self.item, b)
+        self.revisor_falso('print("não sei" if "soma errada no caixa" in pedido else json.dumps({"aprova": True, "motivo": "ok"}))\n')
+        r = [self.rodar('conserta') for _ in range(8)]
+        self.assertEqual([f['resultado'] for f in r[0]['feito']], ['sem_revisor', 'consertado'], r[0])
+        self.assertEqual([n for n, x in enumerate(r, 1) if 'aviso' in x], [3, 7])
+        self.assertEqual(r[7]['feito'], [])
+        e = self.estado()[self.item['id']]
+        self.assertIn('-revisar.patch', e['subiu']['motivo'])
+        self.assertEqual(self.chamadas(), 2)                 # uma chamada do agente por item, em 8 rodadas
+
+    def test_conserto_guardado_que_nao_encaixa_mais(self):
         self.revisor_falso('sys.exit(2)\n')
-        self.assertNotIn('aviso', self.rodar('conserta'))
-        arq = config.dados(self.cfg) / 'consertos.json'
-        e = self.estado()
-        e[self.item['id']]['aguarda_revisor']['desde'] = '2026-12-18T05:30'
-        arq.write_text(json.dumps(e))
-        self.assertIn('aviso', self.rodar('conserta'))
+        self.rodar('conserta')
+        (self.proj / 'app.py').write_text('def soma(a, b):\n    return a * b * 1\n')
+        git(self.proj, 'commit', '-qam', 'mudou')
+        self.cfg['conserto']['max_por_semana'] = 1            # sem vaga: não chama o agente
+        self.assertEqual((self.rodar('conserta')['feito'][0]['resultado'], self.chamadas()), ('pulado', 1))
+        self.cfg['conserto']['max_por_semana'] = 12           # com vaga: refaz, com o antigo de referência
+        self.rodar('conserta')
+        self.assertEqual(self.chamadas(), 2)
+        self.assertIn('ninguém chegou a revisar', (self.home / 'agente.log.pedido').read_text())
+
+    def test_falha_ao_registrar_nao_perde_o_conserto(self):
+        (self.proj / 'FALHAS.md').write_text('| 1 | velha |\n')
+        git(self.proj, 'add', 'FALHAS.md')
+        git(self.proj, 'commit', '-q', '-m', 'registro')
+        (self.proj / 'FALHAS.md').unlink()                    # a pessoa apagou sem commit
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nt = open('FALHAS.md').read()\nopen('FALHAS.md', 'w').write('| 2 | nova |\\n' + t)\n")
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual((f['resultado'], f['registro']), ('consertado', ['| 2 | nova |']), f)
+        self.assertTrue(self.estado()[self.item['id']]['consertado'])
+        self.assertFalse((self.proj / 'FALHAS.md').exists())
+
+    def test_erro_do_zelador_num_item_guarda_o_estado(self):
+        with mock.patch('zelador.conserto._conferir_diff', side_effect=RuntimeError('pane')):
+            self.assertIn('RuntimeError: pane', self.rodar('conserta')['feito'][0]['motivo'])
+            self.assertEqual(self.estado()[self.item['id']]['tentativas'][0]['resultado'], 'falhou')
+            self.rodar('conserta')
+        self.assertIn('pane', self.estado()[self.item['id']]['subiu']['motivo'])
+
+    def test_ramo_com_trabalho_guardado_nao_e_sobrescrito(self):
+        ramo = f"zelador/{self.item['id']}-1"
+        git(self.proj, 'checkout', '-q', '-b', ramo)
+        git(self.proj, 'commit', '-q', '--allow-empty', '-m', 'guardado')
+        ponta = git(self.proj, 'rev-parse', ramo)
+        git(self.proj, 'checkout', '-q', 'main')
+        self.assertEqual(self.rodar('conserta')['feito'][0]['resultado'], 'consertado')
+        self.assertEqual(git(self.proj, 'rev-parse', ramo), ponta)
 
     def test_registro_de_falhas_nao_trava_o_conserto(self):
         # quase todo projeto tem FALHAS.md com linha solta de outra sessão: barrava o avanço do conserto aprovado
