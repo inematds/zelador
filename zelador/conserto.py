@@ -190,11 +190,12 @@ def _aplicar(wt, patch, sobras=()):
             _git(wt, 'apply', '--index', *extra, patch).returncode == 0
     if cabe(fora):
         return True
-    if not (wt / REGISTRO).is_file() or not cabe([*fora, f'--exclude={REGISTRO}']):
-        return False
     texto = Path(patch).read_text(errors='replace')
-    parte = texto.partition(f'\n+++ b/{REGISTRO}\n')[2].split('\ndiff --git ')[0]
-    _inserir(wt / REGISTRO, [l[1:] for l in parte.split('\n') if l.startswith('+')])
+    parte = texto.partition(f'\n+++ b/{REGISTRO}\n')[2].split('\ndiff --git ')[0].split('\n')
+    # trocou ou tirou linha que já existia: só acrescentar deixaria a versão velha junto da nova
+    if any(l.startswith('-') for l in parte) or not (wt / REGISTRO).is_file() or not cabe([*fora, f'--exclude={REGISTRO}']):
+        return False
+    _inserir(wt / REGISTRO, [l[1:] for l in parte if l.startswith('+')])
     _git(wt, 'add', '--', REGISTRO)
     return True
 
@@ -662,6 +663,9 @@ def _rodar(cfg, maximo, simular, hoje, avisar_fim):
             e = estado[it['id']]
             reg = e['tentativas'][-1] if e['tentativas'] and not e['tentativas'][-1].get('resultado') else {'quando': _agora()}
             reg.update(resultado='falhou', motivo=f'erro do zelador: {type(x).__name__}: {str(x)[:200]}')
+            guardado = e.pop('aguarda_revisor', None)  # não volta sozinho ao mesmo erro; a mudança segue de base para o agente
+            if guardado:
+                reg['patch'] = guardado['patch']
             if sum(t.get('resultado') == 'falhou' for t in e['tentativas']) >= c['max_tentativas']:
                 e['subiu'] = {'quando': _agora(), 'motivo': reg['motivo']}
         fora_do_ar += reg.get('veredito') == 'indisponivel'

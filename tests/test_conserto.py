@@ -379,6 +379,31 @@ class Conserto(unittest.TestCase):
         self.assertEqual((f['resultado'], self.chamadas()), ('consertado', 1), f)
         self.assertEqual(reg.read_text(), '| 2 | nova |\n| 9 | de outra sessão |\n| 1 | velha |\n')
 
+    def test_guardado_que_corrige_linha_do_registro_nao_vira_duas_versoes(self):
+        reg = self.proj / 'FALHAS.md'
+        reg.write_text('| 1 | velha |\n')
+        git(self.proj, 'add', 'FALHAS.md')
+        git(self.proj, 'commit', '-q', '-m', 'registro')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nopen('FALHAS.md', 'w').write('| 1 | corrigida |\\n')\n")
+        self.revisor_falso('sys.exit(2)\n')
+        self.rodar('conserta')
+        reg.write_text('| 9 | de outra sessão |\n| 1 | velha |\n')
+        git(self.proj, 'commit', '-qam', 'outra sessão')
+        self.cfg['conserto']['max_por_semana'] = 1            # sem vaga para o agente: fica para outra rodada, nada entra
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual((f['resultado'], self.chamadas()), ('pulado', 1), f)
+        self.assertEqual(reg.read_text(), '| 9 | de outra sessão |\n| 1 | velha |\n')
+
+    def test_erro_do_zelador_com_conserto_guardado(self):
+        self.revisor_falso('sys.exit(2)\n')
+        self.rodar('conserta')
+        with mock.patch('zelador.conserto._conferir_diff', side_effect=RuntimeError('pane')):
+            self.rodar('conserta')
+        e = self.estado()[self.item['id']]
+        self.assertNotIn('aguarda_revisor', e)
+        self.assertTrue(conserto._com_patch(e))                # a mudança não se perde: o agente parte dela
+
     def test_guardado_que_passa_a_falhar_volta_ao_agente(self):
         self.revisor_falso('sys.exit(2)\n')
         self.rodar('conserta')

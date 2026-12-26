@@ -82,7 +82,7 @@ Python 3.11+, standard library only. Tested on Linux; sources that aren’t avai
 
 ```bash
 git clone https://github.com/inematds/zelador.git && cd zelador
-python3 -m unittest discover -s tests -v     # 127 tests, no network
+python3 -m unittest discover -s tests -v     # 129 tests, no network
 bin/zelador iniciar                          # diagnóstico: não escreve nada
 bin/zelador iniciar --aplicar                # cria o que falta, nunca sobrescreve
 bin/zelador bloco                            # instrução para colar no CLAUDE.md/AGENTS.md
