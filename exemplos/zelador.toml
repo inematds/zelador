@@ -68,7 +68,7 @@ validar_semanas_atras = 3          # prova: triagem da pauta de N semanas atrás
 ligado = false
 comando = []                       # o agente: pedido no stdin, roda na cópia de trabalho; precisa ler e editar arquivos
                                    # ex.: ["claude", "-p", "--permission-mode", "acceptEdits", "--allowedTools", "Read", "Edit", "Write"]
-revisor = []                       # revisor independente (outro modelo de preferência), devolve {"aprova", "motivo"};
+revisor = []                       # revisor independente (outro modelo de preferência), devolve {"aprova", "motivo", "cobertos"};
                                    # vazio = nada é aplicado sozinho
 revisor_cwd = ""
 revisao = "estrita"                # "bloqueia" = só reprova defeito concreto; o resto vira ressalva no relatório
