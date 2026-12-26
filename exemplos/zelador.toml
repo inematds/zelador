@@ -71,6 +71,7 @@ comando = []                       # o agente: pedido no stdin, roda na cópia d
 revisor = []                       # revisor independente (outro modelo de preferência), devolve {"aprova", "motivo"};
                                    # vazio = nada é aplicado sozinho
 revisor_cwd = ""
+revisao = "estrita"                # "bloqueia" = só reprova defeito concreto; o resto vira ressalva no relatório
 ignorar = []                       # projetos em que o agente não mexe
 max_por_rodada = 3
 max_por_semana = 12

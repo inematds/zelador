@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado (ramo conserto-aprovacao, 24/12/2026)
+## 1.11.2 — 2026-12-26
 
 - **Revisor que não responde não é reprovação.** O conserto fica guardado e a rodada seguinte chama só o revisor, sem gastar o agente nem a tentativa. Avisa na 3ª rodada sem veredito; na 7ª o item sobe para você com o caminho da mudança. Um item sem veredito não segura os outros.
 - **Conserto aprovado entra mesmo com `FALHAS.md` aberto**: as linhas do registro saem do commit e vão para o topo do arquivo do projeto.
