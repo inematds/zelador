@@ -648,6 +648,10 @@ class Conserto(unittest.TestCase):
         f = self.rodar('conserta')['feito'][0]
         self.assertEqual(f['resultado'], 'falhou', f)
         self.assertIn('testes falharam', f['motivo'])
+        ag.write_text(ag.read_text().replace("open('ajuda.py', 'w').write('certo')", "os.path.isfile('ajuda.py') and os.remove('ajuda.py'); "
+                      "os.makedirs('ajuda.py', exist_ok=True); open('ajuda.py/x', 'w').write('certo')"))
+        f = self.rodar('conserta')['feito'][0]                 # pasta com o nome da sobra: mesma regra, sem erro do zelador
+        self.assertIn('testes falharam', f['motivo'])
 
     def test_sobra_de_rodada_morta_no_meio_nao_vira_falha(self):
         git(self.proj, 'worktree', 'add', '-q', '-b', f"zelador/{self.item['id']}-1", str(self.home / 'morta'))

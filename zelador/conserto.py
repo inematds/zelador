@@ -352,7 +352,10 @@ def _conferir_diff(base, wt, c, sobras=()):
     if sobras:
         _git(wt, 'reset', '-q', '--', *(f':(literal){x}' for x in sobras))
         for x in sobras:  # fora do conserto = fora da cópia: os testes não podem passar com arquivo que o revisor não vê
-            (wt / x).unlink(missing_ok=True)
+            if (wt / x).is_dir() and not (wt / x).is_symlink():  # o agente pode ter criado pasta com o mesmo nome
+                shutil.rmtree(wt / x)
+            else:
+                (wt / x).unlink(missing_ok=True)
     _git(wt, 'reset', '-q', '--', RESULTADO, ':(glob)**/__pycache__/**', ':(glob)**/.pytest_cache/**')  # sobra de teste
     nomes = _mudancas(wt, base)
     if not nomes:
