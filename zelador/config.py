@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-VERSAO = '1.10.2'
+VERSAO = '1.10.3'
 
 PADRAO = {
     'geral': {
@@ -87,7 +87,7 @@ PADRAO = {
         'comando': [],                     # o agente: recebe o pedido no stdin, roda na cópia de trabalho ({pasta});
                                            # precisa poder ler e editar arquivos. Sai 75 = sem cota (adia).
         'dir_extra': ['--add-dir', '{dir}'],  # argumentos por pasta extra de leitura (registro da rotina)
-        'revisor': [],                     # revisor independente: pedido no stdin, devolve {"aprova", "motivo"};
+        'revisor': [],                     # revisor independente: pedido no stdin, devolve {"aprova", "motivo", "cobertos"};
                                            # vazio = nada é aplicado sozinho
         'revisor_cwd': '',
         'faixas': ['conserta', 'investiga'],

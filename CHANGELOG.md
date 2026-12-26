@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.3 — 2026-12-26
+
+Travas do agente de conserto contra enganar a própria conferência:
+
+- Teste que já existia não muda: alterar, apagar ou renomear reprova. Teste novo serve só para conferir e não entra no commit. Conserto que cria qualquer outro arquivo não se aplica: sobe para a pessoa, com a mudança guardada (arquivo que o git ignora não é guardado). Criar ou mudar o que controla os testes (`pytest.ini`, `tox.ini`, `conftest.py`, `sitecustomize.py`, pytest no `pyproject.toml`/`setup.cfg`) reprova. Os testes antigos rodam também sem os novos, e reprova se passarem menos que antes. Vale para `tests/`, `__tests__/`, `spec/`, `e2e/`, `*.test.*`, `*.spec.*` e `*_test.*`, inclusive com acento no nome.
+- No repositório do próprio Zelador, o agente não muda o código (`zelador/`, `bin/`) nem os testes: o item sobe para a pessoa.
+- Item com a mesma causa só sai da pauta junto se o revisor confirmar (`cobertos` na resposta). Revisor que não devolve `cobertos` deixa o item na pauta.
+
 ## 1.10.2 — 2026-12-22
 
 - **Decidir pelo chat** (`zelador decidir`, `pauta.decidir_no_aviso = 5`): a mensagem da semana traz até 5 itens que só você decide, numerados, e a resposta "1 sim, 2 não, 3 depois" vai para o mesmo lugar do painel. Os números não se repetem de uma semana para a outra; resposta com dúvida ou contraditória não é gravada; decisão tomada no painel não é trocada pelo chat.

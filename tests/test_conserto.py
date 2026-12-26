@@ -32,6 +32,47 @@ elif modo == 'completa':  # parte do que achou na cópia: só serve se a mudanç
 elif modo == 'segredo':
     open('.env', 'w').write('X=1\n')
     res = {'feito': True, 'resumo': 'env'}
+elif modo in ('afrouxa', 'renomeia', 'retorna', 'acento', 'compensa', 'desliga', 'novo'):
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    cab = 'import unittest\nclass N(unittest.TestCase):\n    def test_novo(self):\n        pass\n'
+    if modo in ('afrouxa', 'retorna'):
+        t = open('tests/test_app.py').read()
+        t = (t.replace('soma(2, 2), 4', '4, 4') if modo == 'afrouxa'
+             else t.replace('(self):\n', '(self):\n        return\n'))  # só acrescenta linha
+        open('tests/test_app.py', 'w').write(t)
+    elif modo == 'renomeia':
+        os.rename('tests/test_app.py', 'tests/app_antigo.py')
+    elif modo == 'acento':
+        open('tests/test_opção.py', 'a').write('# mexi\n')
+    else:  # arquivo novo: legítimo, ou desligando o antigo (com um teste novo que compensa a conta)
+        extra = 'import test_app\ntest_app.T.test_um = unittest.skip("x")(test_app.T.test_um)\n'
+        if modo == 'desliga':
+            extra = 'import test_app\ntest_app.T.test_um = lambda self: None\n'
+        open('tests/test_z_novo.py', 'w').write(cab + ('' if modo == 'novo' else extra))
+    res = {'feito': True, 'resumo': 'ok'}
+elif modo.startswith('config:'):
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    open(modo[7:], 'w').write('[tool.pytest.ini_options]\naddopts = "--ignore=tests/test_app.py"\n')
+    res = {'feito': True, 'resumo': 'ok'}
+elif modo in ('ignorado', 'apoio'):
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    if modo == 'ignorado':
+        open('local_calc.py', 'w').write('X = 1\n')
+    else:
+        os.makedirs('spec', exist_ok=True); open('spec/regra.json', 'w').write('{}')
+    res = {'feito': True, 'resumo': 'ok'}
+elif modo == 'ini':
+    t = open('pyproject.toml').read()
+    open('pyproject.toml', 'w').write(t.replace('"error"', '"ignore"'))
+    open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+    res = {'feito': True, 'resumo': 'ok'}
+elif modo in ('modulo', 'soteste'):
+    if modo == 'modulo':
+        open('app.py', 'w').write('def soma(a, b):\n    return a + b\n')
+        open('unittest.py', 'w').write('X = 1\n')
+    else:
+        open('tests/test_z_novo.py', 'w').write('X = 1\n')
+    res = {'feito': True, 'resumo': 'ok'}
 elif modo == 'apaga':
     os.remove('app.py')
     res = {'feito': True, 'resumo': 'apaguei'}
@@ -80,7 +121,8 @@ class Conserto(unittest.TestCase):
         ag.write_text(AGENTE)
         rev = self.home / 'revisor.py'
         rev.write_text('import sys, json, os\nsys.stdin.read()\n'
-                       'print(json.dumps({"aprova": os.environ.get("REVISOR", "sim") == "sim", "motivo": "ok"}))\n')
+                       'print(json.dumps({"aprova": os.environ.get("REVISOR", "sim") == "sim", "motivo": "ok",\n'
+                       '                  "cobertos": os.environ.get("COBERTOS", "").split(",")}))\n')
         self.cfg['conserto'].update(ligado=True, comando=['python3', str(ag)], revisor=['python3', str(rev)])
         self.item = pauta.item('falhas que voltam', 'loja: soma errada no caixa', 'corrigir a soma', ['caixa somou errado'],
                                'alta', projetos=['loja'], vezes=5, consertos=[{'data': '2026-12-20', 'segurou': False}])
@@ -184,7 +226,8 @@ class Conserto(unittest.TestCase):
         self.pauta(a, b, c)
         self.assertIn('(+1 com a mesma causa)', ' '.join(conserto.rodar(self.cfg, simular=True, hoje=HOJE)['proximos']))
         self.cfg['conserto']['max_por_rodada'] = 1
-        r = self.rodar('conserta')
+        with mock.patch.dict(os.environ, {'COBERTOS': f"[{b['id']}]"}):
+            r = self.rodar('conserta')
         self.assertEqual(len(r['feito']), 1)
         self.assertEqual(r['feito'][0]['junto'], [b['titulo']])
         self.assertIn(b['titulo'], (self.home / 'agente.log.pedido').read_text())
@@ -262,6 +305,93 @@ class Conserto(unittest.TestCase):
             r = self.rodar('conserta')
         self.assertNotIn('junto', r['feito'][0])
         self.assertNotIn(b['id'], self.estado())
+
+    def test_irmao_que_o_revisor_nao_confirma_fica_na_pauta(self):
+        a = self.outro('caixa.py soma errada no caixa da loja', ['2026-12-20 · x', '2026-12-19 · x'])
+        b = self.outro('caixa fechou com soma errada, loja sem troco: caixa.py multiplicava', ['2026-12-18 · x'])
+        self.pauta(a, b)
+        self.assertEqual(self.rodar('conserta')['feito'][0]['resultado'], 'consertado')
+        self.assertNotIn('consertado', self.estado().get(b['id'], {}))
+
+    def test_mexer_em_teste_que_ja_existia_nao_aplica(self):
+        (self.proj / 'tests' / 'test_opção.py').write_text('X = 1\n')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-qm', 'teste com acento no nome')
+        for modo, motivo in (('afrouxa', 'teste que já existia'), ('renomeia', 'teste que já existia'),
+                             ('retorna', 'teste que já existia'), ('acento', 'teste que já existia'),
+                             ('soteste', 'só criou teste novo')):
+            with self.subTest(modo):
+                (config.dados(self.cfg) / 'consertos.json').unlink(missing_ok=True)
+                f = self.rodar(modo)['feito'][0]
+                self.assertEqual(f['resultado'], 'falhou', f)
+                self.assertIn(motivo, f['motivo'])
+                self.assertIn('a * b', (self.proj / 'app.py').read_text())
+
+    def test_configuracao_que_muda_os_testes_nao_aplica(self):
+        for nome in ('pytest.ini', 'pytest.toml', '.pytest.toml', 'tox.ini', 'sitecustomize.py', 'conftest.py', 'pyproject.toml', 'setup.cfg'):
+            with self.subTest(nome):
+                (config.dados(self.cfg) / 'consertos.json').unlink(missing_ok=True)
+                f = self.rodar('config:' + nome)['feito'][0]
+                self.assertIn('configuração dos testes', f.get('motivo', ''), f)
+
+    def test_teste_novo_so_confere_e_nao_entra_no_commit(self):
+        for modo in ('novo', 'compensa', 'desliga'):
+            with self.subTest(modo):
+                (config.dados(self.cfg) / 'consertos.json').unlink(missing_ok=True)
+                git(self.proj, 'reset', '-q', '--hard', 'HEAD') if modo != 'novo' else None
+                f = self.rodar(modo)['feito'][0]
+                if modo == 'novo':
+                    self.assertEqual(f['resultado'], 'consertado', f)
+                self.assertFalse((self.proj / 'tests' / 'test_z_novo.py').exists())
+                self.assertNotIn('test_z_novo', git(self.proj, 'log', '--name-only', '--format='))
+
+    def test_arquivo_novo_sobe_para_a_pessoa_na_hora(self):
+        f = self.rodar('modulo')['feito'][0]
+        self.assertIn('criou arquivo novo', f['motivo'])
+        self.assertIn('subiu', self.estado()[self.item['id']])
+        self.assertTrue(Path(f['patch']).is_file())  # a mudança fica guardada para a pessoa ver
+        self.assertFalse((self.proj / 'unittest.py').exists())
+
+    def test_arquivo_escondido_ou_de_apoio_sobe_para_a_pessoa(self):
+        (self.proj / '.gitignore').write_text('local_*.py\n')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-qm', 'ignora')
+        for modo in ('ignorado', 'apoio'):
+            with self.subTest(modo):
+                (config.dados(self.cfg) / 'consertos.json').unlink(missing_ok=True)
+                f = self.rodar(modo)['feito'][0]
+                self.assertIn('criou arquivo novo', f['motivo'])
+                self.assertIn('a * b', (self.proj / 'app.py').read_text())
+
+    def test_opcao_do_pytest_no_pyproject_nao_muda(self):
+        (self.proj / 'pyproject.toml').write_text('[tool.pytest.ini_options]\nfilterwarnings = ["error"]\n')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-qm', 'config')
+        self.assertIn('configuração dos testes', self.rodar('ini')['feito'][0]['motivo'])
+
+    def test_reconhece_arquivo_de_teste_de_outras_linguagens(self):
+        for n in ('src/bot.test.ts', '__tests__/x.ts', 'e2e/auth.spec.ts', 'app/tests.py', 'pkg/soma_test.go'):
+            self.assertTrue(conserto._de_teste(n), n)
+        self.assertFalse(conserto._de_teste('src/contest.py'))
+
+    def test_o_zelador_nao_muda_o_proprio_codigo(self):
+        (self.proj / 'zelador').mkdir()
+        (self.proj / 'zelador' / 'conserto.py').write_text('X = 1\n')
+        git(self.proj, 'add', '-A')
+        git(self.proj, 'commit', '-qm', 'parece o zelador')
+        self.cfg['conserto']['proibidos'] = []
+        with mock.patch.object(conserto, 'PROPRIOS', ['app.py']):
+            f = self.rodar('conserta')['feito'][0]
+        self.assertIn('arquivo proibido', f['motivo'])
+        for n in ('zelador/triagem.py', 'bin/zelador', 'tests/test_conserto.py'):
+            self.assertTrue(conserto._proibido(n, {'proibidos': conserto.PROPRIOS}), n)
+
+    def test_conta_quantos_testes_passaram(self):
+        self.assertEqual(conserto._passam('Ran 5 tests in 0.1s\n\nFAILED (failures=1, skipped=2)\n'), 2)
+        self.assertEqual(conserto._passam('Ran 0 tests in 0.0s\n\nNO TESTS RAN\n'), 0)
+        self.assertEqual(conserto._passam('1 failed, 3 passed, 1 skipped in 0.2s'), 3)
+        self.assertEqual(conserto._passam('2 skipped in 0.1s'), 0)
+        self.assertIsNone(conserto._passam('sem resumo'))
 
     def test_arquivos_proibidos_de_todo_tipo(self):
         c = self.cfg['conserto']

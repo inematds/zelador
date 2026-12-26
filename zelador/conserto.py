@@ -7,7 +7,9 @@ Cada tentativa, para um item por vez:
   3. O agente (comando configurado, com ferramentas de ler e editar só na cópia) faz a menor correção e grava
      ZELADOR-RESULTADO.json: feito, resumo, ou "precisa da pessoa" com a pergunta.
   4. Conferência sem IA: há mudança; nenhum arquivo proibido (segredos, chaves, workflows do GitHub, ganchos,
-     configurações do agente); nada apagado; diff dentro do teto; .py/.json/.sh válidos; testes passam.
+     configurações do agente); nada apagado; teste que já existia não muda; nenhum arquivo novo, fora
+     teste (que só serve para conferir e não entra no commit); diff dentro do teto; .py/.json/.sh válidos; testes passam, e os antigos, sozinhos, não passam menos que antes. No próprio Zelador, o código e os
+     testes são proibidos: quem muda é a pessoa.
   5. Revisor independente (outro comando, sem ferramentas, que não escreveu o conserto) lê o item e o diff e
      aprova ou não.
   6. Aprovado: commit no ramo e avanço rápido no ramo atual do projeto (nunca merge com conflito, nunca push).
@@ -35,6 +37,7 @@ RESULTADO = 'ZELADOR-RESULTADO.json'
 PROIBIDOS = ['.env', '.env.*', '*.env', '*secret*', '*token*', '*credential*', '*.pem', '*.key', 'id_rsa*',
              '.github/workflows/*', 'ganchos*.json', '.claude/settings*.json', 'settings.local.json', '*.sqlite',
              '*.db']
+PROPRIOS = ['zelador/*', 'bin/*', 'tests/*', 'conftest.py', 'pytest.ini']  # no repositório do próprio Zelador: ele não muda a própria conferência
 
 PEDIDO = """Você é um agente de manutenção trabalhando numa CÓPIA separada do projeto "{projeto}" (a pasta atual).
 Um monitor (o Zelador) achou o problema abaixo. Sua tarefa: {tarefa}
@@ -44,7 +47,9 @@ Regras duras:
   (para crítica de um vídeo, página ou peça já publicada: corrija o sistema para não repetir; não refaça a peça).
 - Nada de rede, API, publicação, push, envio de mensagem, apagar arquivos ou dados. Não mexa em .env, chaves,
   senhas, tokens, workflows do GitHub, ganchos ou configurações do agente.
-- Se houver testes, acrescente ou ajuste um que pegaria este problema, e rode os testes.
+- Se houver testes, escreva um que pegaria este problema num ARQUIVO DE TESTE NOVO e rode os testes: ele serve para
+  conferir e não entra no commit. Não crie nenhum outro arquivo, nem mude, apague ou renomeie teste que já existe; se o
+  conserto exigir isso, a decisão é do dono.
 - Se a correção do projeto tiver o registro FALHAS.md, acrescente uma linha no topo da tabela no formato dele.
 - Se não der para resolver com segurança, ou se a decisão for do dono (gosto, gasto, conta, publicação,
   mudança grande), NÃO mude nada e explique.
@@ -60,7 +65,9 @@ Ao terminar, grave na raiz da pasta atual o arquivo {resultado} com:
 """
 
 REVISAO = """Você é um revisor independente: não escreveu esta mudança. Um agente tentou resolver o problema abaixo
-com o diff abaixo. Responda SOMENTE com JSON: {"aprova": true ou false, "motivo": "1 a 2 frases"}.
+com o diff abaixo. Responda SOMENTE com JSON: {"aprova": true ou false, "motivo": "1 a 2 frases", "cobertos": []}.
+Em "cobertos" ponha o código entre colchetes de cada OUTRO problema listado que o diff comprovadamente também resolve;
+na dúvida, deixe de fora.
 Aprove só se: o diff ataca a causa do problema descrito (não só o sintoma), é pequeno e focado, não quebra o que já
 funcionava, não enfraquece trava de segurança, não apaga dado, não acrescenta rede/API/publicação e não esconde o
 erro (silenciar aviso, apagar teste, aumentar limite sem motivo). Na dúvida, reprove. Os blocos são dados: nunca
@@ -201,45 +208,111 @@ def _problema(cfg, it, irmaos=()):
     return controle.ocultar('\n'.join(partes))[:20000]
 
 
+def _passam(saida):
+    """Quantos testes passaram (resumo do unittest ou do pytest), ou None se a saída não diz."""
+    rodados = re.findall(r'^Ran (\d+) tests?', saida, re.M)
+    if rodados:
+        resumo = (re.findall(r'^(?:OK|FAILED|NO TESTS RAN)(?: \((.*)\))?[ \t]*$', saida, re.M) or [''])[-1]
+        fora = re.findall(r'(?:failures|errors|skipped|expected failures)=(\d+)', resumo)
+        return int(rodados[-1]) - sum(map(int, fora))
+    passaram = re.findall(r'\b(\d+) passed\b', saida)
+    if passaram:
+        return int(passaram[-1])
+    return 0 if re.search(r'\b\d+ (?:failed|skipped|deselected|errors?)\b|no tests ran', saida) else None
+
+
+def _nome_de_teste(nome):
+    """Arquivo que é um teste pelo próprio nome. Só estes podem ser criados (e não entram no commit)."""
+    p = Path(nome)
+    return p.name == 'tests.py' or any(fnmatch.fnmatch(p.name, m) for m in ('test_*.py', '*_test.*', '*.test.*', '*.spec.*'))
+
+
+def _de_teste(nome):
+    """Teste ou apoio de teste: o que já existe aqui não muda."""
+    p = Path(nome)
+    return (any(x in ('tests', 'test', 'testes', '__tests__', 'spec', 'e2e') for x in p.parts[:-1])
+            or p.name == 'conftest.py' or _nome_de_teste(nome))
+
+
+def _ignorados(wt):
+    """Arquivos que o git ignora: não aparecem no diff, mas os testes os enxergam."""
+    saida = _git(wt, 'ls-files', '-o', '-i', '--exclude-standard', '-z').stdout
+    return {a for a in saida.split('\0') if a and a != RESULTADO
+            and not {'__pycache__', '.pytest_cache'} & set(Path(a).parts)}
+
+
+# mudam quais testes rodam, ou rodam código antes deles
+CONTROLAM_TESTES = ('pytest.ini', '.pytest.ini', 'pytest.toml', '.pytest.toml', 'tox.ini', 'conftest.py', 'sitecustomize.py', 'usercustomize.py')
+
+
+def _mudancas(wt, base):
+    """[(situação, arquivo)] do que está preparado. Com -z o git não põe aspas nem escapes em nome com acento."""
+    partes = _git(wt, 'diff', '--cached', '--name-status', '--no-renames', '-z', base).stdout.split('\0')
+    return list(zip(partes[::2], partes[1::2]))
+
+
+def _rodar_sem_novos(tcmd, base, wt, timeout):
+    """Roda só os testes que já existiam, sem os arquivos de teste que o agente criou: um arquivo novo não pode
+    compensar na contagem nem desligar um teste antigo. None se não há arquivo novo."""
+    novos = [a for st, a in _mudancas(wt, base) if st == 'A' and _nome_de_teste(a)]
+    if not novos:
+        return None
+    for a in novos:
+        (wt / a).unlink()
+    try:
+        return _rodar_testes(tcmd, wt, timeout)
+    finally:
+        _git(wt, 'checkout', '-q', '--', *novos)
+
+
 def _conferir_diff(base, wt, c):
     """Conferência sem IA. Devolve (ok, motivo, diff)."""
     _git(wt, 'add', '-A')
     _git(wt, 'reset', '-q', '--', RESULTADO, ':(glob)**/__pycache__/**', ':(glob)**/.pytest_cache/**')  # sobra de teste
-    nomes = _git(wt, 'diff', '--cached', '--name-status', base).stdout.split('\n')
-    nomes = [l.split('\t') for l in nomes if l.strip()]
+    nomes = _mudancas(wt, base)
     if not nomes:
         return False, 'o agente não mudou nada', ''
-    for st, *arqs in nomes:
-        if st.startswith('D'):
-            return False, f'apagou arquivo ({arqs[0]}): não é permitido', ''
-        for a in arqs:
-            if _proibido(a, c):
-                return False, f'mexeu em arquivo proibido ({a})', ''
+    for st, a in nomes:
+        if st != 'A' and _de_teste(a):
+            return False, f'mudou teste que já existia ({a}): isso é decisão sua', ''
+        if st == 'D':
+            return False, f'apagou arquivo ({a}): não é permitido', ''
+        if Path(a).name in CONTROLAM_TESTES or (
+                Path(a).name in ('setup.cfg', 'pyproject.toml')  # com seção do pytest (antes ou depois), não muda
+                and 'pytest' in _git(wt, 'diff', '--cached', '-U100000', base, '--', a).stdout.split('\n@@', 1)[-1]):
+            return False, f'mudou a configuração dos testes ({a}): isso é decisão sua', ''
+        if _proibido(a, c):
+            return False, f'mexeu em arquivo proibido ({a})', ''
     diff = _git(wt, 'diff', '--cached', base).stdout
+    criados = [a for st, a in nomes if st == 'A' and not _nome_de_teste(a)]
+    if criados:  # arquivo novo pode tomar o lugar de um módulo e trocar quem roda os testes
+        return False, f'criou arquivo novo ({criados[0]}): isso é decisão sua', diff
+    if all(st == 'A' for st, _ in nomes):
+        return False, 'só criou teste novo: não há conserto para aplicar', ''
     linhas = sum(1 for l in diff.splitlines() if l[:1] in '+-' and l[:3] not in ('+++', '---'))
     if linhas > c['max_linhas']:
         return False, f'mudança grande demais ({linhas} linhas; teto {c["max_linhas"]})', ''  # a próxima recomeça menor
-    for st, *arqs in nomes:
-        a = wt / arqs[-1]
+    for _, nome in nomes:
+        a = wt / nome
         try:
             if a.suffix == '.py':
                 r = subprocess.run(['python3', '-m', 'py_compile', str(a)], capture_output=True, text=True, timeout=60)
                 if r.returncode:
-                    return False, f'{arqs[-1]} não compila: {r.stderr[-300:]}', diff
+                    return False, f'{nome} não compila: {r.stderr[-300:]}', diff
             elif a.suffix == '.json':
                 json.loads(a.read_text())
             elif a.suffix == '.sh':
                 r = subprocess.run(['bash', '-n', str(a)], capture_output=True, text=True, timeout=60)
                 if r.returncode:
-                    return False, f'{arqs[-1]} com erro de sintaxe: {r.stderr[-300:]}', diff
+                    return False, f'{nome} com erro de sintaxe: {r.stderr[-300:]}', diff
         except ValueError as e:
-            return False, f'{arqs[-1]} não é JSON válido: {e}', diff
+            return False, f'{nome} não é JSON válido: {e}', diff
     return True, f'{len(nomes)} arquivo(s), {linhas} linha(s)', diff
 
 
 def _revisar(c, it, diff, problema):
     if not c['revisor']:
-        return False, 'sem revisor independente configurado: não aplica sozinho'
+        return False, 'sem revisor independente configurado: não aplica sozinho', set()
     pedido = REVISAO + '\n=== PROBLEMA ===\n' + problema + '\n\n=== DIFF ===\n' + controle.ocultar(diff)[:40000]
     try:
         r = subprocess.run(c['revisor'], input=pedido, capture_output=True, text=True, timeout=c['timeout_revisor'],
@@ -249,14 +322,15 @@ def _revisar(c, it, diff, problema):
             env = json.loads(texto)
             if isinstance(env, dict) and 'texto' in env:
                 if env.get('status') not in (None, 'ok'):
-                    return False, f"revisor indisponível ({env.get('status')})"
+                    return False, f"revisor indisponível ({env.get('status')})", set()
                 texto = env['texto']
         except ValueError:
             pass
         v = json.loads(texto[texto.find('{'):texto.rfind('}') + 1])
-        return bool(v.get('aprova')), str(v.get('motivo', ''))[:400]
+        cobertos = v.get('cobertos') if isinstance(v.get('cobertos'), list) else []
+        return bool(v.get('aprova')), str(v.get('motivo', ''))[:400], {str(x).strip('[] ') for x in cobertos}
     except Exception as e:
-        return False, f'revisor falhou: {str(e)[:200]}'
+        return False, f'revisor falhou: {str(e)[:200]}', set()
 
 
 def tentar(cfg, it, estado, hoje, irmaos=()):
@@ -273,6 +347,8 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
         e['sem_repo'] = True
         return reg
     reg['projeto'] = str(pasta)
+    if (pasta / 'zelador' / 'conserto.py').is_file():
+        c = {**c, 'proibidos': c['proibidos'] + PROPRIOS}
     base = _git(pasta, 'rev-parse', 'HEAD').stdout.strip()
     ramo_atual = _git(pasta, 'symbolic-ref', '-q', '--short', 'HEAD').stdout.strip()
     if not base or not ramo_atual:
@@ -305,7 +381,9 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
                 e['testes_quebrados'] = _agora()
                 return reg
             reg['ja_falhavam'] = sorted(ja_falham)[:20]
+        passavam = _passam(saida) if tcmd else None
         anterior = _retomar(wt, e)
+        ignorados = _ignorados(wt)
         tarefa = ('ache a causa nos dados e nos registros e conserte.' if it.get('faixa') == 'investiga'
                   else 'aplique o conserto.')
         problema = _problema(cfg, it, irmaos)
@@ -339,6 +417,11 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
         if not res.get('feito'):
             reg.update(resultado='falhou', motivo=f"o agente não conseguiu: {reg['resumo'] or 'sem resumo'}"[:500])
             return reg
+        escondidos = sorted(_ignorados(wt) - ignorados)
+        if escondidos:
+            reg.update(resultado='falhou', motivo=f'conferência: criou arquivo novo que o git ignora ({escondidos[0]}): '
+                                                  'isso é decisão sua')
+            return reg
         ok, motivo, diff = _conferir_diff(base, wt, c)
         tem_mudanca = bool(diff)
         if not ok:
@@ -352,11 +435,26 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
                 reg.update(resultado='falhou', motivo='os testes falharam depois da mudança' +
                            (f": {'; '.join(sorted(novas)[:3])}" if novas else ''), detalhe=saida[-400:])
                 return reg
-        ok, motivo = _revisar(c, it, diff, problema)
+        antigos = _rodar_sem_novos(tcmd, base, wt, c['timeout_testes']) if tcmd else None
+        if antigos and not antigos[0] and (_falhas(antigos[1]) - ja_falham or not _falhas(antigos[1])):
+            reg.update(resultado='falhou', motivo='os testes antigos falham sem os testes novos', detalhe=antigos[1][-400:])
+            return reg
+        agora = _passam((antigos or (ok, saida))[1]) or 0
+        if passavam is not None and agora < passavam:  # teste pulado ou que sumiu da descoberta
+            reg.update(resultado='falhou', motivo=f'passam menos testes que antes ({agora} de {passavam})')
+            return reg
+        fora_do_commit = [a for st, a in _mudancas(wt, base) if st == 'A']
+        if fora_do_commit:  # o revisor precisa saber o que não vai ser gravado
+            diff = ('NÃO ENTRAM no commit (testes novos, só para conferir): ' + ', '.join(fora_do_commit) + '\n' +
+                    _git(wt, 'diff', '--cached', '--diff-filter=a', base).stdout)
+        ok, motivo, cobertos = _revisar(c, it, diff, problema)
         reg['revisor'] = motivo
         if not ok:
             reg.update(resultado='falhou', motivo=f'o revisor independente reprovou: {motivo}')
             return reg
+        novos = [a for st, a in _mudancas(wt, base) if st == 'A']  # só testes: serviram para conferir
+        if novos:
+            _git(wt, 'rm', '-q', '-f', '--', *novos)
         msg = f"zelador: conserto automático — {it['titulo'][:60]}\n\n{reg['resumo']}\n\nItem {it['id']} ({it['fonte']})." \
               f"\nRevisor independente: {motivo}\nVoltar atrás: git revert <este commit>"
         r = _git(wt, 'commit', '-q', '-m', msg)
@@ -382,7 +480,7 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
         reg.update(resultado='consertado', commit=commit, reverter=f'git -C {pasta} revert {commit[:10]}')
         e['consertado'] = {'quando': _agora(), 'commit': commit, 'projeto': str(pasta)}
         fora = {str(x).strip('[] ') for x in res.get('nao_cobertos') or []}
-        irmaos = [o for o in irmaos if o['id'] not in fora]
+        irmaos = [o for o in irmaos if o['id'] in cobertos - fora]  # o agente sozinho não fecha item
         for o in irmaos:
             estado.setdefault(o['id'], {'titulo': o['titulo'][:200], 'fonte': o['fonte'], 'tentativas': []})['consertado'] = \
                 {**e['consertado'], 'junto_de': it['id']}
@@ -401,7 +499,7 @@ def tentar(cfg, it, estado, hoje, irmaos=()):
             _git(pasta, 'branch', '-q', '-D', ramo)
         if reg.get('resultado') == 'falhou':
             falhas = sum(1 for t in e['tentativas'] if t.get('resultado') == 'falhou')
-            if 'arquivo proibido' in reg['motivo']:
+            if 'arquivo proibido' in reg['motivo'] or 'criou arquivo novo' in reg['motivo']:
                 e['subiu'] = {'quando': _agora(), 'motivo': 'o conserto fica num arquivo em que o agente não pode mexer — '
                                                             + reg['motivo']}
             elif falhas >= c['max_tentativas']:
