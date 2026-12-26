@@ -635,6 +635,20 @@ class Conserto(unittest.TestCase):
         self.assertEqual((f['resultado'], f['resumo']), ('consertado', 'completei'), f)   # a sobra não impede retomar a mudança
         self.assertEqual(git(self.proj, 'show', '--name-only', '--format=').split(), ['app.py'])
 
+    def test_sobra_dos_testes_recriada_pelo_agente_nao_ajuda_os_testes(self):
+        t = self.proj / 'tests' / 'test_app.py'                # os testes criam ajuda.py vazio; o do agente faria o teste passar
+        t.write_text('import os, unittest\nif not os.path.exists("ajuda.py"):\n    open("ajuda.py", "w").close()\n'
+                     'class A(unittest.TestCase):\n    def test_ok(self):\n        pass\n\n'
+                     '    def test_ajuda(self):\n        self.assertIn("certo", open("ajuda.py").read() + open("app.py").read())\n')
+        (self.proj / 'app.py').write_text((self.proj / 'app.py').read_text() + '# certo\n')
+        git(self.proj, 'commit', '-qam', 'teste que cria ajuda.py')
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nopen('app.py', 'w').write('def soma(a, b):\\n    return a + b\\n')\n"
+                      "open('ajuda.py', 'w').write('certo')\n")
+        f = self.rodar('conserta')['feito'][0]
+        self.assertEqual(f['resultado'], 'falhou', f)
+        self.assertIn('testes falharam', f['motivo'])
+
     def test_sobra_de_rodada_morta_no_meio_nao_vira_falha(self):
         git(self.proj, 'worktree', 'add', '-q', '-b', f"zelador/{self.item['id']}-1", str(self.home / 'morta'))
         subprocess.run(['rm', '-r', str(self.home / 'morta')], check=True)      # a máquina reiniciou no meio

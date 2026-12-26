@@ -351,6 +351,8 @@ def _conferir_diff(base, wt, c, sobras=()):
     _git(wt, 'add', '-A')
     if sobras:
         _git(wt, 'reset', '-q', '--', *(f':(literal){x}' for x in sobras))
+        for x in sobras:  # fora do conserto = fora da cópia: os testes não podem passar com arquivo que o revisor não vê
+            (wt / x).unlink(missing_ok=True)
     _git(wt, 'reset', '-q', '--', RESULTADO, ':(glob)**/__pycache__/**', ':(glob)**/.pytest_cache/**')  # sobra de teste
     nomes = _mudancas(wt, base)
     if not nomes:
