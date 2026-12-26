@@ -663,6 +663,20 @@ class Conserto(unittest.TestCase):
         self.assertIn('grande demais', self.rodar('conserta')['feito'][0]['motivo'])
         self.assertTrue(Path(self.estado()[self.item['id']]['tentativas'][0]['patch']).is_file())
 
+    def test_revisor_sabe_que_teste_novo_fora_do_commit_e_regra(self):
+        # 26/12/2026: o revisor reprovou um conserto bom porque o teste novo, que a regra tira do commit, "não ficava no projeto"
+        ag = self.home / 'agente.py'
+        ag.write_text(ag.read_text() + "\nopen('tests/test_novo.py', 'w').write('import unittest\\nclass N(unittest.TestCase):\\n    def test_n(self):\\n        pass\\n')\n")
+        for modo in ('estrita', 'bloqueia'):
+            with self.subTest(modo):
+                (config.dados(self.cfg) / 'consertos.json').unlink(missing_ok=True)
+                self.cfg['conserto']['revisao'] = modo
+                self.revisor_falso('print(json.dumps({"aprova": False, "motivo": "x"}))\n')
+                self.rodar('conserta')
+                pedido = (self.home / 'agente.log.revisao').read_text()
+                self.assertIn('NÃO ENTRAM no commit, por regra do sistema (testes novos, só para conferir): tests/test_novo.py', pedido)
+                self.assertRegex(pedido, r'fica de\s+fora por regra do sistema')
+
     def test_revisao_que_so_bloqueia_defeito(self):
         self.cfg['conserto']['revisao'] = 'bloqueia'
         self.revisor_falso('print(json.dumps({"aprova": False, "bloqueia": ["soma(1,1) dá 1"], "motivo": "m"}))\n')

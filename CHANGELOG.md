@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.4 — 2026-12-26
+
+- O revisor é avisado de que teste novo fica fora do commit por regra do Zelador. Sem isso, reprovava conserto bom porque o teste "não ficava no projeto".
+
 ## 1.11.3 — 2026-12-26
 
 - **Revisor que não responde não é reprovação.** O conserto fica guardado e a rodada seguinte chama só o revisor, sem gastar o agente nem a tentativa. Avisa na 3ª rodada sem veredito; na 7ª o item sobe para você com o caminho da mudança. Um item sem veredito não segura os outros.
